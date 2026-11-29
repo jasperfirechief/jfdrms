@@ -275,7 +275,7 @@ async function sendEmail(attachments,shiftStart,shiftEnd,incidentCount,reportCou
   await sendDepartmentMail({
     to:"firechief@jaspercity.com",
     subject:"Jasper Fire Department - Daily Shift Reports - "+shiftStart+" to "+shiftEnd,
-    text:"Daily shift package for "+shiftStart+" through "+shiftEnd+"\\n\\n"+activitySummary+"\\n\\nIncidents: "+incidentCount+"\\nSubmitted reports: "+reportCount+"\\nTraining reports: "+trainingCount+"\\nAttachments: "+attachments.length,
+    text:"Daily shift package for the previous shift, "+shiftStart+" 7:00 AM through "+shiftEnd+" 7:00 AM Central.\\n\\n"+activitySummary+"\\n\\nIncidents: "+incidentCount+"\\nSubmitted reports: "+reportCount+(reportCount===0?"\\nNo incident or standalone reports were submitted for this shift.":"")+"\\nTraining reports: "+trainingCount+"\\nAttachments: "+attachments.length,
     attachments
   });
 }
@@ -477,8 +477,8 @@ export default async function handler(req,res) {
     const specialEventReminders=testMva?{sent:0,skipped:0}:await sendSpecialEventReminders(now);
     if(!testMva && process.env.RMS_EMAILS_ENABLED!=="true") return res.status(200).json({ok:true,shift_packet_skipped:true,reason:"Automatic RMS shift-package emails are disabled until the department authorizes go-live.",reinspection_reminders:reinspectionReminders,special_event_reminders:specialEventReminders});
     if(!SUPABASE_SERVICE_KEY) throw new Error("SUPABASE_SERVICE_ROLE_KEY is not configured in Vercel.");
-    const shiftStart=chicagoDate(now);
-    const shiftEnd=nextDate(shiftStart);
+    const shiftEnd=chicagoDate(now);
+    const shiftStart=previousDate(shiftEnd);
     const startUtc=zoned7amUtc(shiftStart).toISOString(),endUtc=zoned7amUtc(shiftEnd).toISOString();
     const staffing=await supa("daily_staffing?select=*&staffing_date=eq."+shiftStart+"&order=shift");
     const staffingIds=(staffing||[]).map(x=>x.staffing_id).filter(Boolean);
@@ -546,14 +546,7 @@ export default async function handler(req,res) {
       attachments.push({content:Buffer.from(pdf).toString("base64"),filename:String(attachmentNumber++).padStart(2,"0")+" - Standalone - "+label+".pdf"});
       reportCount++;
     }
-    if(reportCount===0) {
-      await sendDepartmentMail({
-        to:"firechief@jaspercity.com",
-        subject:"Jasper Fire Department - No Daily Reports Available - "+shiftStart,
-        text:"No daily incident or standalone reports were available for the shift covering "+shiftStart+" through "+shiftEnd+".\\n\\nNo daily report package was attached.\\n\\nJasper Fire Department RMS"
-      });
-      return res.status(200).json({ok:true,no_daily_reports:true,shift_start:shiftStart,shift_end:shiftEnd,incidents:(incidents||[]).length,reports:0,notification_sent_to:"firechief@jaspercity.com",reinspection_reminders:reinspectionReminders,special_event_reminders:specialEventReminders});
-    }
+    // Always deliver the daily shift package, even when no incident or standalone reports exist.
     await sendEmail(attachments,shiftStart,shiftEnd,(incidents||[]).length,reportCount,activitySummary,(training||[]).length);
     return res.status(200).json({ok:true,shift_start:shiftStart,shift_end:shiftEnd,incidents:(incidents||[]).length,reports:reportCount,training_reports:(training||[]).length,attachments:attachments.length,recipient:"firechief@jaspercity.com",reinspection_reminders:reinspectionReminders,special_event_reminders:specialEventReminders});
   } catch(e) {
