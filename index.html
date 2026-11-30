@@ -955,15 +955,26 @@ async function applyStaffingDateRange(){
   }catch(e){out.textContent="Unable to apply staffing range: "+(e?.message||String(e));}
 }
 async function openStationStaffing(stationId){
-  if(!canStaff())return;
-  const d=$("staffDate").value||today(),shift=$("staffShift").value||"A";
-  const r=await getOrCreateStaffing(d,shift);if(r.error)return alert(r.error.message);
-  const sid=r.data.staffing_id;
-  window.staffingState={sid,stationId,date:d,shift};
-  $("staffingModalTitle").textContent=(stations.find(s=>Number(s.station_id)===Number(stationId))?.station_name||"Station")+" · "+shift+" Shift";
-  $("staffingModalDate").textContent="Shift start date: "+new Date(jfdCentralWallToIso(d+"T12:00:00")).toLocaleDateString("en-US",{timeZone:JFD_TIME_ZONE,weekday:"long",month:"long",day:"numeric",year:"numeric"});
-  $("staffingModal").classList.remove("hiddenx");
-  await renderStationApparatus();
+  if(!canStaff())return alert("Officer or administrator access required.");
+  const modal=$("staffingModal"),list=$("stationApparatusList");
+  if(!modal||!list)return alert("The station assignment window is unavailable. Refresh the page and try again.");
+  const d=$("staffDate")?.value||today(),shift=$("staffShift")?.value||staffShiftForDate(d);
+  const station=stations.find(s=>Number(s.station_id)===Number(stationId));
+  window.staffingState={sid:null,stationId:Number(stationId),date:d,shift};
+  $("staffingModalTitle").textContent=(station?.station_name||"Station")+" · "+shift+" Shift";
+  $("staffingModalDate").textContent="Shift start date: "+d;
+  modal.classList.remove("hiddenx");
+  list.innerHTML='<div class="p-4 text-sm text-slate-500">Loading apparatus assignments…</div>';
+  try{
+    const r=await getOrCreateStaffing(d,shift);
+    if(r.error)throw new Error(r.error.message||"Unable to create or load this staffing record.");
+    if(!r.data?.staffing_id)throw new Error("The staffing record was not returned by the database.");
+    window.staffingState={sid:r.data.staffing_id,stationId:Number(stationId),date:d,shift};
+    await renderStationApparatus();
+  }catch(e){
+    console.error("Unable to open station staffing:",e);
+    list.innerHTML='<div class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">Unable to load this station. '+esc(e?.message||String(e))+'</div>';
+  }
 }
 async function renderStationApparatus(){const {sid,stationId}=window.staffingState;const r=await db.from("daily_app_assignments").select("assignment_id,station_id,apparatus_id,daily_personnel_assignments(assignment_id,personnel_id,assignment_role,personnel(id,first_name,last_name,shift))").eq("staffing_id",sid);if(r.error)return alert(r.error.message);const rows=r.data||[];$("stationApparatusList").innerHTML=apparatus.map(ap=>{const row=rows.find(x=>Number(x.apparatus_id)===Number(ap.apparatus_id)&&Number(x.station_id)===Number(stationId));const people=row?.daily_personnel_assignments||[];return '<div class="border rounded-xl p-4 bg-white"><div class="flex items-center justify-between gap-3"><label class="flex items-center gap-3 font-bold"><input type="checkbox" '+(row?'checked':'')+' onchange="toggleApparatusAssignment('+Number(ap.apparatus_id)+',this.checked)" class="h-5 w-5"> <span>'+esc(ap.unit_number)+'</span><span class="text-xs font-normal text-slate-500">'+esc(ap.apparatus_type||"")+'</span></label>'+(row?'<button onclick="openCrewEditor('+Number(ap.apparatus_id)+')" class="bg-slate-950 text-white px-3 py-2 rounded-lg text-sm font-bold">Assign Crew</button>':'')+'</div><div class="mt-3 text-sm '+(people.length?'':'text-slate-400')+'">'+(people.length?people.map(p=>esc(p.personnel.first_name+" "+p.personnel.last_name)+" · "+esc(p.assignment_role)).join("<br>"):"No crew assigned")+'</div></div>'}).join("")||'<div class="text-slate-500">No active apparatus.</div>'}
 async function toggleApparatusAssignment(apparatusId,checked){const {sid,stationId}=window.staffingState;const r=await db.rpc("set_daily_app_assignment",{p_staffing_id:sid,p_station_id:stationId,p_apparatus_id:apparatusId,p_assigned:checked});if(r.error){alert(r.error.message);await renderStationApparatus();return}await loadStaffing();await renderStationApparatus()}
