@@ -495,6 +495,7 @@ async function sendReinspectionReminders(now = new Date()) {
 }
 
 export default async function handler(req,res) {
+  let emailRunId=null,runShiftStart=null,runShiftEnd=null;
   if(req.method!=="GET"&&req.method!=="POST") return res.status(405).json({error:"Method not allowed"});
   if(req.method==="GET"&&req.query?.action==="special_events")return handleSpecialEvents(req,res);
   if(req.method==="GET"&&req.query?.action==="shift_calendar_events")return handleShiftCalendarEvents(req,res);
@@ -535,6 +536,12 @@ export default async function handler(req,res) {
     if(!SUPABASE_SERVICE_KEY) throw new Error("SUPABASE_SERVICE_ROLE_KEY is not configured in Vercel.");
     const shiftEnd=chicagoDate(now);
     const shiftStart=previousDate(shiftEnd);
+    runShiftStart=shiftStart;runShiftEnd=shiftEnd;emailRunId=Date.now();
+    await supa("daily_report_email_runs?on_conflict=shift_start,shift_end",{
+      method:"POST",
+      headers:{Prefer:"resolution=merge-duplicates,return=representation"},
+      body:JSON.stringify({run_id:emailRunId,shift_start:shiftStart,shift_end:shiftEnd,status:"pending",incident_count:0,report_count:0,attachment_count:0,error_message:null})
+    });
     const startUtc=zoned7amUtc(shiftStart).toISOString(),endUtc=zoned7amUtc(shiftEnd).toISOString();
     const staffing=await supa("daily_staffing?select=*&staffing_date=eq."+shiftStart+"&order=shift");
     const staffingIds=(staffing||[]).map(x=>x.staffing_id).filter(Boolean);
@@ -623,9 +630,16 @@ export default async function handler(req,res) {
     ]);
     // Always deliver the daily shift package to the Fire Chief, even when no incident or standalone reports exist.
     await sendEmail(attachments,shiftStart,shiftEnd,(incidents||[]).length,reportCount,activitySummary,(training||[]).length);
+    const partialDelivery=Object.values(reportEmailResults).some(x=>!x.sent);
+    try {
+      await supa("daily_report_email_runs?run_id=eq."+emailRunId,{method:"PATCH",body:JSON.stringify({status:partialDelivery?"partial":"sent",sent_at:new Date().toISOString(),incident_count:(incidents||[]).length,report_count:reportCount,attachment_count:attachments.length,error_message:partialDelivery?JSON.stringify(reportEmailResults):null})});
+    } catch(logError) { console.error("Daily report run-history update failed",logError); }
     return res.status(200).json({ok:true,shift_start:shiftStart,shift_end:shiftEnd,incidents:(incidents||[]).length,reports:reportCount,training_reports:(training||[]).length,attachments:attachments.length,recipient:"firechief@jaspercity.com",department_report_emails:reportEmailResults,reinspection_reminders:reinspectionReminders,special_event_reminders:specialEventReminders});
   } catch(e) {
     console.error("Daily report email error",e);
+    if(emailRunId!==null)try {
+      await supa("daily_report_email_runs?run_id=eq."+emailRunId,{method:"PATCH",body:JSON.stringify({status:"error",error_message:String(e?.message||"Daily report email failed.").slice(0,2000)})});
+    } catch(logError) { console.error("Daily report error-history update failed",logError); }
     return res.status(500).json({ok:false,error:e?.message||"Daily report email failed."});
   }
 }
