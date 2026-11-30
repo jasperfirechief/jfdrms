@@ -1668,8 +1668,9 @@ async function openIncidentMap(ctx={}){
     if(!jfdHydrantMap){
       jfdHydrantMap=L.map(canvas,{preferCanvas:true}).setView([33.875,-87.27],12);
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:20,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(jfdHydrantMap);
-      jfdHydrantMap.createPane("hydrants");jfdHydrantMap.getPane("hydrants").style.zIndex=450;
-      jfdHydrantMap.createPane("preplans");jfdHydrantMap.getPane("preplans").style.zIndex=460;
+      jfdHydrantMap.createPane("hydrants");jfdHydrantMap.getPane("hydrants").style.zIndex=430;
+      jfdHydrantMap.createPane("preplans");jfdHydrantMap.getPane("preplans").style.zIndex=440;
+      jfdHydrantMap.createPane("incident");jfdHydrantMap.getPane("incident").style.zIndex=650;
       jfdHydrantMap._jfdHydrantLayer=L.layerGroup().addTo(jfdHydrantMap);
       jfdHydrantMap._jfdPreplanLayer=L.layerGroup().addTo(jfdHydrantMap);
       jfdHydrantMap._jfdIncidentLayer=L.layerGroup().addTo(jfdHydrantMap);
@@ -1698,7 +1699,7 @@ async function openIncidentMap(ctx={}){
     }
     const pl=jfdHydrantMap._jfdPreplanLayer;pl.clearLayers();
     const plans=await (window.jfdLoadPreplansForMap?window.jfdLoadPreplansForMap():Promise.resolve([]));
-    const ppIcon=L.divIcon({className:"jfd-incident-preplan-icon",html:'<span style="display:flex;align-items:center;justify-content:center;width:36px;height:36px;border:3px solid white;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#174ea6;box-shadow:0 2px 6px #0009;color:white;font-size:13px;font-weight:900"><span style="transform:rotate(45deg)">PP</span></span>',iconSize:[36,36],iconAnchor:[18,34]});
+    const ppIcon=L.divIcon({className:"jfd-incident-preplan-icon",html:'<span style="display:flex;align-items:center;justify-content:center;width:36px;height:36px;border:3px solid white;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#facc15;box-shadow:0 2px 6px #0009;color:#422006;font-size:13px;font-weight:900"><span style="transform:rotate(45deg)">PP</span></span>',iconSize:[36,36],iconAnchor:[18,34]});
     for(const p of plans){
       const lat=Number(p.latitude),lng=Number(p.longitude);if(!Number.isFinite(lat)||!Number.isFinite(lng))continue;
       const popup='<div style="min-width:190px"><b>'+safe(p.property_name||p.title||"Preplan")+'</b><br><span style="font-size:12px">'+safe(p.address||"")+'</span><br><button type="button" data-open-preplan style="margin-top:7px;background:#174ea6;color:white;padding:7px 10px;border:0;border-radius:6px;font-weight:bold">Open Preplan</button></div>';
@@ -1707,10 +1708,10 @@ async function openIncidentMap(ctx={}){
     }
     const il=jfdHydrantMap._jfdIncidentLayer;il.clearLayers();
     const lat=Number(ctx.lat),lng=Number(ctx.lng),hasCoords=jfdIncidentHasCoordinates(ctx.lat,ctx.lng);
-    if(hasCoords)L.circleMarker([lat,lng],{radius:9,color:"#fff",weight:3,fillColor:"#2563eb",fillOpacity:1}).bindPopup('<b>Incident location</b><br>'+safe(ctx.location||"")).addTo(il);
-    document.getElementById("jfdHydrantMapNotice").textContent=(hasCoords?"Blue incident marker shows the reported incident coordinates. ":"No valid incident coordinates were supplied; no incident pin is shown. Use Navigate to Incident for the best available address. ")+"Red hydrant markers show hydrant IDs and inspection/flow-test history. Blue PP pins open property preplans. "+hydrantCount+" hydrants · "+plans.length+" preplans.";
+    if(hasCoords)L.circleMarker([lat,lng],{pane:"incident",radius:11,color:"#fff",weight:4,fillColor:"#2563eb",fillOpacity:1}).bindPopup('<b>Incident location</b><br>'+safe(ctx.location||"")).addTo(il);
+    document.getElementById("jfdHydrantMapNotice").textContent=(hasCoords?"Blue incident marker is drawn above hydrants and preplans. ":"No valid incident coordinates were supplied; no incident pin is shown. Use Navigate to Incident for the best available address. ")+"Red hydrant markers show hydrant IDs and inspection/flow-test history. Yellow PP pins open property preplans. "+hydrantCount+" hydrants · "+plans.length+" preplans.";
     document.getElementById("jfdHydrantMapNotice").className="px-3 py-2 text-xs text-slate-700 bg-blue-50 border-b";
-    if(hasCoords)jfdHydrantMap.setView([lat,lng],16);
+    if(hasCoords)jfdHydrantMap.setView([lat,lng],18);
     else {const bounds=L.latLngBounds([]);[hl,pl].forEach(layer=>layer.eachLayer(marker=>{const ll=marker.getLatLng?.();if(ll)bounds.extend(ll)}));if(bounds.isValid())jfdHydrantMap.fitBounds(bounds.pad(.05));}
     setTimeout(()=>jfdHydrantMap?.invalidateSize(),100);
   }catch(e){
