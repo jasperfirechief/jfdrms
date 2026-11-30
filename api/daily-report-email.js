@@ -494,6 +494,94 @@ async function sendReinspectionReminders(now = new Date()) {
   return {inspector_sent:inspectorSent,property_representative_sent:representativeSent,skipped,failed,checked:(items||[]).length};
 }
 
+
+async function handleManualShiftPackage(req,res,mode="email") {
+  try {
+    if(!SUPABASE_SERVICE_KEY||!process.env.BREVO_API_KEY||!process.env.BREVO_FROM_EMAIL)throw new Error("Report package service is not configured.");
+    const token=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+    if(!token)return res.status(401).json({error:"Sign in required."});
+    const auth=await fetch(SUPABASE_URL+"/auth/v1/user",{headers:{apikey:"sb_publishable_oiWaymVcSB3UuhzNsO5kSg_ghVfnOwz",Authorization:"Bearer "+token}});
+    if(!auth.ok)return res.status(401).json({error:"Invalid session."});
+    const user=await auth.json();
+    const profiles=await supa("users?select=app_role,active&user_id=eq."+encodeURIComponent(user.id));
+    const profile=profiles?.[0];
+    if(!profile?.active||profile.app_role!=="admin")return res.status(403).json({error:"Administrator access required."});
+    const body=req.body||{},date=String(body.date||""),shift=String(body.shift||"").toUpperCase();
+    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!["A","B","C"].includes(shift))return res.status(400).json({error:"Choose a valid shift date and A, B, or C shift."});
+    const startUtc=zoned7amUtc(date).toISOString(),endUtc=zoned7amUtc(nextDate(date)).toISOString();
+    const staffing=await supa("daily_staffing?select=*&staffing_date=eq."+encodeURIComponent(date)+"&shift=eq."+shift);
+    const staffingIds=(staffing||[]).map(x=>x.staffing_id).filter(Boolean);
+    const staffingFilter=staffingIds.length?"&staffing_id=in.("+staffingIds.join(",")+")":"";
+    const [staffAssignments,staffEvents,staffPeople,staffStations,staffApparatus]=staffingIds.length?await Promise.all([
+      supa("daily_app_assignments?select=staffing_id,station_id,apparatus_id,daily_personnel_assignments(assignment_role,personnel_id,personnel(first_name,last_name))"+staffingFilter),
+      supa("daily_staffing_events?select=*"+staffingFilter+"&order=created_at"),
+      supa("personnel?select=id,first_name,last_name,shift"),
+      supa("stations?select=station_id,station_name"),
+      supa("apparatus?select=apparatus_id,unit_number")
+    ]):[[],[],[],[],[]];
+    const [specialEventRows,checks,training,incidents,standalone,hydrantInspections,hydrantFlowTests,activityPersonnel]=await Promise.all([
+      supa("staffing_special_events?select=event_id,event_date,event_name,location,start_time,end_time,details,personnel_needed,staffing_special_event_signups(personnel_id,signup_type,personnel(first_name,last_name))&event_date=eq."+encodeURIComponent(date)+"&cancelled_at=is.null&order=start_time"),
+      supa("apparatus_checks?select=*&check_date=eq."+encodeURIComponent(date)+"&order=apparatus_id,check_time"),
+      supa("training_records?select=*,training_attendees(hours,personnel_name,shift_at_training,personnel(first_name,last_name))&training_date=eq."+encodeURIComponent(date)+"&shift=eq."+shift+"&conducted=eq.true&order=shift"),
+      supa("incidents?select=*&dispatch_time=gte."+encodeURIComponent(startUtc)+"&dispatch_time=lt."+encodeURIComponent(endUtc)+"&order=dispatch_time"),
+      supa("standalone_reports?select=*&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at"),
+      supa("hydrant_inspections?select=hydrant_id,inspected_at,inspector,created_by,created_at&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at"),
+      supa("hydrant_flow_tests?select=hydrant_id,test_hydrant_id,flow_hydrant_id,tested_at,tester,created_by,created_at,static_pressure,residual_pressure,calculated_flow_gpm,rate_gpm&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at"),
+      supa("personnel?select=id,first_name,last_name,auth_user_id")
+    ]);
+    const peopleByAuth=new Map((activityPersonnel||[]).filter(p=>p.auth_user_id).map(p=>[String(p.auth_user_id),[p.first_name,p.last_name].filter(Boolean).join(" ")]));
+    const preplans=await supa("preincident_plans?select=id,title,address,property_name,created_at,updated_at,created_by,updated_by");
+    const withinShift=value=>!!value&&String(value)>=startUtc&&String(value)<endUtc;
+    const preplanActivity=[];
+    for(const p of preplans||[]){
+      if(withinShift(p.created_at))preplanActivity.push({plan:p,action:"Created",at:p.created_at,person:peopleByAuth.get(String(p.created_by))||""});
+      else if(withinShift(p.updated_at)&&String(p.updated_at)>String(p.created_at||""))preplanActivity.push({plan:p,action:"Updated",at:p.updated_at,person:peopleByAuth.get(String(p.updated_by))||""});
+    }
+    const pdfs=[];
+    const addPdf=async(name,bytes)=>pdfs.push({name,bytes});
+    await addPdf("01 - Daily Staffing Report.pdf",await makeStaffingPdf(date,staffing||[],staffAssignments||[],staffEvents||[],staffPeople||[],staffStations||[],staffApparatus||[],specialEventRows||[]));
+    await addPdf("02 - Apparatus Checks.pdf",await makeChecksPdf(date,checks||[]));
+    await addPdf("03 - Training Reports.pdf",await makeTrainingPdf(training||[]));
+    await addPdf("04 - Hydrant Activity Report.pdf",await makeHydrantPdf(date,hydrantInspections||[],hydrantFlowTests||[],peopleByAuth));
+    let n=5,reportCount=0;
+    for(const incident of incidents||[]){
+      const reports=Array.isArray(incident.reports)?incident.reports:[];
+      if(!reports.length)continue;
+      await addPdf(String(n++).padStart(2,"0")+" - "+clean(incident.cad||incident.cad_number||"Incident")+" - Incident Report.pdf",await makeIncidentPdf(incident));
+      reportCount+=reports.length;
+    }
+    for(const report of standalone||[]){
+      const label=String(report?.report_type||"").startsWith("pcr_")?"PCR":"Fire Report";
+      await addPdf(String(n++).padStart(2,"0")+" - Standalone - "+label+".pdf",await makeStandaloneReportPdf({},report));
+      reportCount++;
+    }
+    const activityRows=[
+      ["Hydrant inspections",String((hydrantInspections||[]).length)],
+      ["Hydrant flow tests",String((hydrantFlowTests||[]).length)],
+      ["Preplans created / updated",String(preplanActivity.length)],
+      ...preplanActivity.map(x=>[(x.action+" · "+(x.plan.property_name||x.plan.title||"Preplan")),((x.plan.address||"Address not recorded")+" · "+fmtDateTime(x.at)+" · "+(x.person||"Personnel not recorded"))])
+    ];
+    await addPdf(String(n++).padStart(2,"0")+" - Shift Activity Summary.pdf",await makeTablePdf("SHIFT ACTIVITY SUMMARY",[{title:"PREPLANS AND HYDRANT ACTIVITY • "+date,rows:activityRows}]));
+    const merged=await PDFDocument.create();
+    for(const item of pdfs){
+      const source=await PDFDocument.load(item.bytes);
+      const pages=await merged.copyPages(source,source.getPageIndices());
+      pages.forEach(page=>merged.addPage(page));
+    }
+    const combined=await merged.save(),filename="JFD Daily Report Package - "+date+" - "+shift+" Shift.pdf";
+    if(mode==="download"){
+      res.setHeader("Content-Type","application/pdf");
+      res.setHeader("Content-Disposition",'attachment; filename="'+filename.replace(/"/g,"")+'"');
+      res.setHeader("Content-Length",String(combined.length));
+      return res.status(200).send(Buffer.from(combined));
+    }
+    const recipient=String(user.email||"").trim().toLowerCase();
+    const to=/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient)?recipient:"firechief@jaspercity.com";
+    await sendDepartmentMail({to,subject:"Jasper Fire Department - Daily Report Package - "+date+" - "+shift+" Shift",text:"Attached is the complete daily report package for "+date+" "+shift+" Shift (0700 through 0700 Central).\n\nIncluded PDFs: "+pdfs.length+"\nIncident / standalone reports: "+reportCount+"\nApparatus checks: "+(checks||[]).length+"\nTraining reports: "+(training||[]).length+"\nHydrant inspections: "+(hydrantInspections||[]).length+"\nHydrant flow tests: "+(hydrantFlowTests||[]).length+"\n\nJasper Fire Department RMS",attachments:[{content:Buffer.from(combined).toString("base64"),filename}]});
+    return res.status(200).json({ok:true,recipient:to,date,shift,pdf_count:pdfs.length,incident_report_count:reportCount,apparatus_checks:(checks||[]).length,training_reports:(training||[]).length,hydrant_inspections:(hydrantInspections||[]).length,hydrant_flow_tests:(hydrantFlowTests||[]).length});
+  }catch(error){console.error("Manual shift report package failed",error);return res.status(500).json({error:error?.message||"Could not generate the shift report package."});}
+}
+
 export default async function handler(req,res) {
   let emailRunId=null,runShiftStart=null,runShiftEnd=null;
   if(req.method!=="GET"&&req.method!=="POST") return res.status(405).json({error:"Method not allowed"});
@@ -504,6 +592,8 @@ export default async function handler(req,res) {
   if(req.method==="POST"&&req.body?.action==="department_email")return handleDepartmentEmail(req,res);
   if(req.method==="POST"&&req.body?.action==="staffing_email")return handleStaffingEmail(req,res);
   if(req.method==="POST"&&req.body?.action==="test_email")return handleTestEmail(req,res);
+  if(req.method==="POST"&&req.body?.action==="manual_shift_package")return handleManualShiftPackage(req,res,"email");
+  if(req.method==="POST"&&req.body?.action==="manual_shift_package_download")return handleManualShiftPackage(req,res,"download");
   const testMva=req.query?.test==="mva-22608-jfd";
   if(process.env.CRON_SECRET && !testMva && (req.headers.authorization||"")!=="Bearer "+process.env.CRON_SECRET) return res.status(401).json({error:"Unauthorized"});
   if(testMva && (req.query?.cad||"")!=="2026-22608") return res.status(400).json({error:"Invalid test request"});
