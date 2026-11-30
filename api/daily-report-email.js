@@ -28,20 +28,28 @@ async function sendDepartmentMail({to,bcc,subject,text,attachments=[]}) {
 }
 
 async function supa(path, opts = {}) {
-  const r = await fetch(SUPABASE_URL + "/rest/v1/" + path, {
-    ...opts,
-    headers: {
-      apikey: SUPABASE_SERVICE_KEY,
-      Authorization: "Bearer " + SUPABASE_SERVICE_KEY,
-      "Content-Type": "application/json",
-      Prefer: "return=representation",
-      ...(opts.headers || {})
-    }
-  });
-  const raw = await r.text();
-  let data; try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
-  if (!r.ok) throw new Error(data?.message || data?.hint || data?.details || String(data || "Supabase request failed"));
-  return data;
+  const maxAttempts = 5;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const r = await fetch(SUPABASE_URL + "/rest/v1/" + path, {
+      ...opts,
+      headers: {
+        apikey: SUPABASE_SERVICE_KEY,
+        Authorization: "Bearer " + SUPABASE_SERVICE_KEY,
+        "Content-Type": "application/json",
+        Prefer: "return=representation",
+        ...(opts.headers || {})
+      }
+    });
+    const raw = await r.text();
+    let data; try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+    if (r.ok) return data;
+    const message = data?.message || data?.hint || data?.details || String(data || "Supabase request failed");
+    const transientJwtClockError = r.status === 401 && /PGRST303|JWT issued at future/i.test(message);
+    if (!transientJwtClockError || attempt === maxAttempts - 1) throw new Error(message);
+    const waitMs = Math.min(1000 * (2 ** attempt), 8000);
+    console.warn("Supabase Data API clock-skew rejection; retrying request", { attempt: attempt + 1, wait_ms: waitMs, path });
+    await new Promise(resolve => setTimeout(resolve, waitMs));
+  }
 }
 
 function chicagoParts(date = new Date()) {
@@ -473,8 +481,22 @@ export default async function handler(req,res) {
       const expectedUtcHour=chicagoUtcOffset===6?15:chicagoUtcOffset===5?14:null;
       if(utcHour!==expectedUtcHour) return res.status(200).json({ok:true,skipped:true,reason:"Outside the scheduled UTC delivery window.",utc_hour:utcHour,chicago_utc_offset_hours:chicagoUtcOffset});
     }
-    const reinspectionReminders=testMva?{sent:0,skipped:0}:await sendReinspectionReminders(now);
-    const specialEventReminders=testMva?{sent:0,skipped:0}:await sendSpecialEventReminders(now);
+    let reinspectionReminders={sent:0,skipped:0};
+    let specialEventReminders={sent:0,skipped:0};
+    if(!testMva){
+      try {
+        reinspectionReminders=await sendReinspectionReminders(now);
+      } catch(error) {
+        reinspectionReminders={sent:0,skipped:0,failed:1,error:error?.message||"Reinspection reminders failed."};
+        console.error("Reinspection reminders failed; continuing with daily report package",error);
+      }
+      try {
+        specialEventReminders=await sendSpecialEventReminders(now);
+      } catch(error) {
+        specialEventReminders={sent:0,skipped:0,failed:1,error:error?.message||"Special event reminders failed."};
+        console.error("Special event reminders failed; continuing with daily report package",error);
+      }
+    }
     if(!testMva && process.env.RMS_EMAILS_ENABLED!=="true") return res.status(200).json({ok:true,shift_packet_skipped:true,reason:"Automatic RMS shift-package emails are disabled until the department authorizes go-live.",reinspection_reminders:reinspectionReminders,special_event_reminders:specialEventReminders});
     if(!SUPABASE_SERVICE_KEY) throw new Error("SUPABASE_SERVICE_ROLE_KEY is not configured in Vercel.");
     const shiftEnd=chicagoDate(now);
