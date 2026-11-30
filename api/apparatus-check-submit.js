@@ -31,12 +31,12 @@ export default async function handler(req,res){
   const saved=await api("apparatus_checks",auth,{method:"POST",body:JSON.stringify(row)}),check=saved[0];
   let emailStatus="not_required";
   if(problems.length){
-   const key=process.env.SENDGRID_API_KEY,from=process.env.SENDGRID_FROM_EMAIL||"noreply@jaspercity.com";
-   if(key){
+   const key=process.env.BREVO_API_KEY,from=process.env.BREVO_FROM_EMAIL;
+   if(key&&from){
     const lines=items.map(x=>x.item_text+": "+(b.checklist[String(x.item_id)]||"N/A")+(b.checklist[x.item_id+"_notes"]?" | "+b.checklist[x.item_id+"_notes"]:"")).join("\n");
     const msg="Jasper Fire Department apparatus check\nApparatus: "+app.unit_number+"\nDate: "+date+" "+time+"\nPerformed by: "+p.first_name+" "+p.last_name+"\nProblems: "+problems.length+"\n\n"+lines+"\n\nNotes: "+String(b.notes||"");
-    const sg=await fetch("https://api.sendgrid.com/v3/mail/send",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({personalizations:[{to:[{email:"deputyfirechief@jaspercity.com"},{email:"firechief@jaspercity.com"}]}],from:{email:from,name:"Jasper Fire Department"},subject:"APPARATUS PROBLEM - "+app.unit_number+" - "+date,content:[{type:"text/plain",value:msg}]} )});
-    if(!sg.ok)throw new Error("Check saved, but problem notification email failed.");
+    const sent=await fetch("https://api.brevo.com/v3/smtp/email",{method:"POST",headers:{"api-key":key,"Content-Type":"application/json","accept":"application/json"},body:JSON.stringify({sender:{email:from,name:"Jasper Fire Department"},to:[{email:"deputyfirechief@jaspercity.com"}],subject:"APPARATUS PROBLEM - "+app.unit_number+" - "+date,textContent:msg})});
+    if(!sent.ok)throw new Error("Check saved, but Brevo problem notification email failed: "+await sent.text());
     emailStatus="sent";await api("apparatus_checks?check_id=eq."+check.check_id,auth,{method:"PATCH",body:JSON.stringify({email_status:"sent",emailed_at:new Date().toISOString()})});
    }else emailStatus="not_configured";
   }
