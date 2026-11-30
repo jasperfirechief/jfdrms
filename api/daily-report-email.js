@@ -281,6 +281,37 @@ async function makeStandaloneReportPdf(incident, report) {
   return makeIncidentPdf(synthetic);
 }
 
+async function makeHydrantPdf(date, inspections, flowTests, peopleByAuth) {
+  const rows = [];
+  for (const x of inspections || []) {
+    rows.push(["Hydrant inspection", x.hydrant_id || "Not recorded"]);
+    rows.push(["Inspected at", x.inspected_at || fmtDateTime(x.created_at)]);
+    rows.push(["Inspector", x.inspector || peopleByAuth.get(String(x.created_by)) || "Not recorded"]);
+    rows.push(["Record time", fmtDateTime(x.created_at)]);
+    rows.push(["", ""]);
+  }
+  for (const x of flowTests || []) {
+    rows.push(["Flow test hydrant (T)", x.test_hydrant_id || x.hydrant_id || "Not recorded"]);
+    rows.push(["Paired flow hydrant (F)", x.flow_hydrant_id || "Not recorded"]);
+    rows.push(["Tested at", x.tested_at || fmtDateTime(x.created_at)]);
+    rows.push(["Tester", x.tester || peopleByAuth.get(String(x.created_by)) || "Not recorded"]);
+    rows.push(["Flow", (x.rate_gpm || x.calculated_flow_gpm) ? (x.rate_gpm || x.calculated_flow_gpm) + " GPM" : "Not recorded"]);
+    rows.push(["Static / residual pressure", [x.static_pressure ? "Static " + x.static_pressure : "", x.residual_pressure ? "Residual " + x.residual_pressure : ""].filter(Boolean).join(" / ") || "Not recorded"]);
+    rows.push(["", ""]);
+  }
+  if (!rows.length) rows.push(["Result", "No hydrant inspections or flow tests were recorded for this shift."]);
+  return makeTablePdf("DAILY HYDRANT ACTIVITY REPORT", [{title:"HYDRANT INSPECTIONS AND FLOW TESTS • " + date, rows}]);
+}
+
+async function sendReportPdf(to, title, shiftStart, shiftEnd, body, pdf, filename) {
+  await sendDepartmentMail({
+    to,
+    subject:"Jasper Fire Department - " + title + " - " + shiftStart + " to " + shiftEnd,
+    text:body,
+    attachments:[{content:Buffer.from(pdf).toString("base64"),filename}]
+  });
+}
+
 async function sendEmail(attachments,shiftStart,shiftEnd,incidentCount,reportCount,activitySummary,trainingCount=0) {
   await sendDepartmentMail({
     to:"firechief@jaspercity.com",
@@ -548,9 +579,10 @@ export default async function handler(req,res) {
     attachments.push({content:Buffer.from(staffingPdf).toString("base64"),filename:"01 - Daily Staffing Report.pdf"});
     const checksPdf=await makeChecksPdf(shiftStart,checks||[]);
     attachments.push({content:Buffer.from(checksPdf).toString("base64"),filename:"02 - Apparatus Checks.pdf"});
+    const trainingPdf=await makeTrainingPdf(training||[]);
+    const hydrantPdf=await makeHydrantPdf(shiftStart,hydrantInspections||[],hydrantFlowTests||[],peopleByAuth);
     let reportCount=0,attachmentNumber=3;
     if((training||[]).length){
-      const trainingPdf=await makeTrainingPdf(training);
       attachments.push({content:Buffer.from(trainingPdf).toString("base64"),filename:"03 - Training Reports.pdf"});
       attachmentNumber=4;
     }
@@ -570,9 +602,27 @@ export default async function handler(req,res) {
       attachments.push({content:Buffer.from(pdf).toString("base64"),filename:String(attachmentNumber++).padStart(2,"0")+" - Standalone - "+label+".pdf"});
       reportCount++;
     }
-    // Always deliver the daily shift package, even when no incident or standalone reports exist.
+    // Deliver each department report to its designated mailbox. Isolate failures so one
+    // recipient's mail issue cannot prevent the Fire Chief's complete daily packet.
+    const reportEmailResults = {};
+    const deliverReport = async (key,to,title,body,pdf,filename) => {
+      try {
+        await sendReportPdf(to,title,shiftStart,shiftEnd,body,pdf,filename);
+        reportEmailResults[key] = {sent:true,recipient:to};
+      } catch(error) {
+        reportEmailResults[key] = {sent:false,recipient:to,error:error?.message||"Delivery failed"};
+        console.error("Department report email failed",key,to,error);
+      }
+    };
+    await Promise.all([
+      deliverReport("staffing","fireclerk@jaspercity.com","Daily Staffing Report","Attached is the daily staffing report for " + shiftStart + ".",staffingPdf,"01 - Daily Staffing Report.pdf"),
+      deliverReport("apparatus_checks","deputyfirechief@jaspercity.com","Daily Apparatus Checks","Attached is the daily apparatus checks report for " + shiftStart + ".",checksPdf,"02 - Apparatus Checks.pdf"),
+      deliverReport("training","jfdtraining@jaspercity.com","Daily Training Report","Attached is the daily training report for " + shiftStart + ". Training records included: " + (training||[]).length + ".",trainingPdf,"03 - Training Reports.pdf"),
+      deliverReport("hydrants","jfdtraining@jaspercity.com","Daily Hydrant Report","Attached is the daily hydrant inspection and flow-test report for " + shiftStart + ". Inspections: " + (hydrantInspections||[]).length + "; flow tests: " + (hydrantFlowTests||[]).length + ".",hydrantPdf,"04 - Hydrant Activity Report.pdf")
+    ]);
+    // Always deliver the daily shift package to the Fire Chief, even when no incident or standalone reports exist.
     await sendEmail(attachments,shiftStart,shiftEnd,(incidents||[]).length,reportCount,activitySummary,(training||[]).length);
-    return res.status(200).json({ok:true,shift_start:shiftStart,shift_end:shiftEnd,incidents:(incidents||[]).length,reports:reportCount,training_reports:(training||[]).length,attachments:attachments.length,recipient:"firechief@jaspercity.com",reinspection_reminders:reinspectionReminders,special_event_reminders:specialEventReminders});
+    return res.status(200).json({ok:true,shift_start:shiftStart,shift_end:shiftEnd,incidents:(incidents||[]).length,reports:reportCount,training_reports:(training||[]).length,attachments:attachments.length,recipient:"firechief@jaspercity.com",department_report_emails:reportEmailResults,reinspection_reminders:reinspectionReminders,special_event_reminders:specialEventReminders});
   } catch(e) {
     console.error("Daily report email error",e);
     return res.status(500).json({ok:false,error:e?.message||"Daily report email failed."});
