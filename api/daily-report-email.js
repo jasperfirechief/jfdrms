@@ -130,15 +130,17 @@ async function makeTablePdf(title, sections) {
 function incidentSections(incident) {
   const reports=Array.isArray(incident.reports)?incident.reports:[];
   const detail=Array.isArray(incident.incident_details)?incident.incident_details[0]:incident.incident_details||{};
+  const cancelled=reports.find(r=>r?.report_type==="cancelled_en_route")?.data?.cancelledEnRoute||null;
   const rows=[
     ["CAD / Incident",incident.cad||incident.cad_number||incident.incident_number],
-    ["Date",fmtDate(incident.dispatch_time||incident.incident_date)],
-    ["Type",reports[0]?.data?.rPrimaryIncidentType||incident.type||incident.incident_type],
-    ["Location",incident.location||incident.address||incident.location_address],
-    ["Narrative",reports.map(r=>r?.data?.rNarrative).filter(Boolean).join("\n\n")||detail.narrative||incident.narrative||"No narrative entered."],
-    ["NERIS Status",reports.map(r=>r?.status).filter(Boolean).join(", ")]
+    ["Date",fmtDate(incident.dispatch_time||incident.incident_date||cancelled?.date)],
+    ["Type",cancelled?"Cancelled En Route":reports[0]?.data?.rPrimaryIncidentType||incident.type||incident.incident_type],
+    ["Location",incident.location||incident.address||incident.location_address||cancelled?.location],
+    ...(cancelled?[["Disposition","CANCELLED EN ROUTE"],["Call / Dispatch Time",cancelled.dispatchTime],["Cancelled Time",cancelled.cancelledTime],["Cancelled Apparatus",(cancelled.apparatus||[]).map(a=>a.unit_number||a.name||a.unit).filter(Boolean).join(", ")],["Reason for Cancellation",cancelled.reason],["Verified By",cancelled.verifiedByName],["Verified At",cancelled.verifiedAt?fmtDate(cancelled.verifiedAt):""]]:[]),
+    ["Narrative",reports.map(r=>r?.data?.rNarrative).filter(Boolean).join("\n\n")||detail.narrative||incident.narrative||""],
+    ["NERIS Status",cancelled?"Not submitted · Cancelled En Route":reports.map(r=>r?.status).filter(Boolean).join(", ")]
   ];
-  return [{title:"GENERAL INCIDENT REPORT",rows}];
+  return [{title:cancelled?"CANCELLED EN ROUTE INCIDENT RECORD":"GENERAL INCIDENT REPORT",rows}];
 }
 
 async function makeIncidentPdf(incident) {
