@@ -463,16 +463,17 @@ async function sendReinspectionReminders(now = new Date()) {
     const appointment="Reinspection: "+dateLabel+" at "+timeLabel;
     const property="Occupancy: "+(item.occupancy_name||"Not recorded")+"\nAddress: "+(item.address||"Not recorded");
     if(!item.reinspection_reminder_sent_at){
-      const email=inspectorEmails.get(String(item.inspector_user_id))||"";
-      if(validEmail(email)){
+      const inspectorEmail=inspectorEmails.get(String(item.inspector_user_id))||"";
+      const internalRecipients=[...new Set(["deputyfirechief@jaspercity.com",inspectorEmail].map(x=>String(x||"").trim().toLowerCase()).filter(validEmail))];
+      if(internalRecipients.length){
         try{
-          await send(email,"Jasper Fire Department: Reinspection Tomorrow",
-            "This is a reminder of your scheduled fire reinspection tomorrow.\n\n"+property+"\n"+appointment+"\n\nPlease review the prior inspection report in JFDRMS before the appointment.\n\nJasper Fire Department");
+          await send(internalRecipients,"Jasper Fire Department: Reinspection Tomorrow",
+            "This is a reminder of a scheduled fire reinspection tomorrow.\n\n"+property+"\n"+appointment+"\n\nPlease review the prior inspection report in JFDRMS before the appointment.\n\nJasper Fire Department");
           await supa("inspections?inspection_id=eq."+encodeURIComponent(item.inspection_id),{
             method:"PATCH",body:JSON.stringify({reinspection_reminder_sent_at:new Date().toISOString()})
           });
           inspectorSent++;
-        }catch(error){failed++;console.error("Inspector reinspection reminder failed",item.inspection_id,error);}
+        }catch(error){failed++;console.error("Internal reinspection reminder failed",item.inspection_id,error);}
       }else skipped++;
     }
     if(!item.property_representative_reminder_sent_at){
