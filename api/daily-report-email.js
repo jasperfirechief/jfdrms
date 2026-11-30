@@ -654,11 +654,12 @@ export default async function handler(req,res) {
     const training=await supa("training_records?select=*,training_attendees(hours,personnel_name,shift_at_training,personnel(first_name,last_name))&training_date=eq."+shiftStart+"&conducted=eq.true&order=shift");
     const incidents=await supa("incidents?select=*&dispatch_time=gte."+encodeURIComponent(startUtc)+"&dispatch_time=lt."+encodeURIComponent(endUtc)+"&order=dispatch_time");
     const standalone=await supa("standalone_reports?select=*&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at");
-    const [hydrantInspections,hydrantFlowTests,preplans,activityPersonnel]=await Promise.all([
+    const [hydrantInspections,hydrantFlowTests,preplans,activityPersonnel,inspections]=await Promise.all([
       supa("hydrant_inspections?select=hydrant_id,inspected_at,inspector,created_by,created_at&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at"),
       supa("hydrant_flow_tests?select=hydrant_id,test_hydrant_id,flow_hydrant_id,tested_at,tester,created_by,created_at,static_pressure,residual_pressure,calculated_flow_gpm,rate_gpm&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at"),
       supa("preincident_plans?select=id,title,address,property_name,created_at,updated_at,created_by,updated_by"),
-      supa("personnel?select=id,first_name,last_name,auth_user_id")
+      supa("personnel?select=id,first_name,last_name,auth_user_id"),
+      supa("inspections?select=*&inspection_date=eq."+encodeURIComponent(shiftStart)+"&order=inspection_time")
     ]);
     const peopleByAuth=new Map((activityPersonnel||[]).filter(p=>p.auth_user_id).map(p=>[String(p.auth_user_id),[p.first_name,p.last_name].filter(Boolean).join(" ")]));
     const withinShift=value=>!!value&&String(value)>=startUtc&&String(value)<endUtc;
@@ -685,10 +686,17 @@ export default async function handler(req,res) {
     attachments.push({content:Buffer.from(checksPdf).toString("base64"),filename:"02 - Apparatus Checks.pdf"});
     const trainingPdf=await makeTrainingPdf(training||[]);
     const hydrantPdf=await makeHydrantPdf(shiftStart,hydrantInspections||[],hydrantFlowTests||[],peopleByAuth);
-    let reportCount=0,attachmentNumber=3;
+    const inspectionSections=(inspections||[]).map(x=>({title:(x.occupancy_name||"Fire Inspection")+" • "+shiftStart,rows:[
+      ["Address",x.address],["Inspector",x.inspector_name],["Inspection time",x.inspection_time],["Inspection type",x.inspection_type],["Occupancy type",x.occupancy_type],["Square footage",x.square_footage],["Contact",x.contact_name],["Contact phone",x.contact_phone],["Contact email",x.email],["Status",x.status],
+      ["Checklist results",x.results?JSON.stringify(x.results):JSON.stringify(x.checklist||{})],["Acceptance tests",x.acceptance_tests?JSON.stringify(x.acceptance_tests):""],["Remarks",x.remarks||x.notes],["Reinspection date",x.reinspection_date],["Representative signature date",x.representative_signature_date]
+    ]}));
+    const inspectionPdf=await makeTablePdf("FIRE INSPECTION REPORTS",inspectionSections.length?inspectionSections:[{title:"FIRE INSPECTIONS • "+shiftStart,rows:[["Result","No fire inspection reports were recorded for this shift."]]}]);
+    attachments.push({content:Buffer.from(hydrantPdf).toString("base64"),filename:"03 - Hydrant Activity Report.pdf"});
+    attachments.push({content:Buffer.from(inspectionPdf).toString("base64"),filename:"04 - Fire Inspection Reports.pdf"});
+    let reportCount=0,attachmentNumber=5;
     if((training||[]).length){
-      attachments.push({content:Buffer.from(trainingPdf).toString("base64"),filename:"03 - Training Reports.pdf"});
-      attachmentNumber=4;
+      attachments.push({content:Buffer.from(trainingPdf).toString("base64"),filename:"05 - Training Reports.pdf"});
+      attachmentNumber=6;
     }
     for(const incident of incidents||[]){
       const reports=Array.isArray(incident.reports)?incident.reports:[];
