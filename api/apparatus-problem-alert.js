@@ -33,6 +33,47 @@ export default async function handler(req, res) {
     });
     if (!auth.ok) return res.status(401).json({ error: "Invalid session." });
     const user = await auth.json();
+    if (req.body?.hydrant_inspection_id) {
+      const inspectionId = String(req.body.hydrant_inspection_id).trim();
+      if (!/^[0-9a-f-]{36}$/i.test(inspectionId)) return res.status(400).json({ error: "A valid hydrant inspection ID is required." });
+      const rows = await supa("hydrant_inspections?select=id,hydrant_id,inspected_at,inspector,condition,operational,deficiencies,corrective_action,notes,checklist,follow_up_status,created_by,notification_status,notified_at&id=eq." + encodeURIComponent(inspectionId) + "&created_by=eq." + encodeURIComponent(user.id));
+      const inspection = rows?.[0];
+      if (!inspection) return res.status(404).json({ error: "Hydrant inspection not found for this user." });
+      const failed = Object.entries(inspection.checklist || {}).filter(([k,v]) => !k.endsWith("_remarks") && v === false);
+      if (!failed.length && String(inspection.condition || "").toLowerCase() !== "needs attention") {
+        await supa("hydrant_inspections?id=eq." + encodeURIComponent(inspectionId), { method: "PATCH", body: JSON.stringify({ notification_status: "not_required" }) });
+        return res.status(200).json({ ok: true, skipped: true, reason: "Inspection passed; no issue notification required." });
+      }
+      if (inspection.notification_status === "sent" || inspection.notified_at) return res.status(200).json({ ok: true, already_sent: true });
+      const labels = { accessible:"Accessible / visible", caps_gaskets:"Caps and gaskets", barrel_valve:"Barrel and valve", flushed:"Flushed until clear", drain:"Drain working", lubricated:"Threads, gaskets and valve lubricated", pressure_test:"Pressure test conducted" };
+      const issueLines = failed.map(([key]) => "- " + (labels[key] || key.replaceAll("_"," ")) + (inspection.checklist?.[key+"_remarks"] ? ": " + inspection.checklist[key+"_remarks"] : ""));
+      if (inspection.deficiencies) issueLines.push("- Deficiencies: " + inspection.deficiencies);
+      if (inspection.corrective_action) issueLines.push("- Corrective action noted: " + inspection.corrective_action);
+      if (inspection.notes) issueLines.push("- Inspector notes: " + inspection.notes);
+      const key = process.env.BREVO_API_KEY, from = process.env.BREVO_FROM_EMAIL;
+      if (!key || !from) throw new Error("Brevo email is not configured.");
+      await supa("hydrant_inspections?id=eq." + encodeURIComponent(inspectionId), { method:"PATCH", body:JSON.stringify({notification_status:"pending"}) });
+      const payload = {
+        sender:{email:from,name:"Jasper Fire Department RMS"},
+        to:[{email:"firechief@jaspercity.com"},{email:"jfdtraining@jaspercity.com"}],
+        subject:"HYDRANT INSPECTION ISSUE - Hydrant " + inspection.hydrant_id,
+        textContent:[
+          "A hydrant inspection was submitted with one or more deficiencies requiring follow-up.","",
+          "Hydrant: " + inspection.hydrant_id,
+          "Inspection date: " + inspection.inspected_at,
+          "Inspector: " + (inspection.inspector || "Not recorded"),
+          "Condition: " + (inspection.condition || "Needs attention"),
+          "Operational: " + (inspection.operational === false ? "NO — treat as potentially out of service pending verification" : "Not marked non-operational"),
+          "","FAILED ITEMS / ISSUE DETAILS",...issueLines,"",
+          "Follow-up status: " + (inspection.follow_up_status || "Open"),"",
+          "Please review and coordinate repair or referral to the water department as appropriate."
+        ].join("\\n")
+      };
+      const sent = await fetch("https://api.brevo.com/v3/smtp/email",{method:"POST",headers:{"api-key":key,"Content-Type":"application/json",accept:"application/json"},body:JSON.stringify(payload)});
+      if (!sent.ok) throw new Error("Brevo delivery failed: " + await sent.text());
+      await supa("hydrant_inspections?id=eq." + encodeURIComponent(inspectionId),{method:"PATCH",body:JSON.stringify({notification_status:"sent",notified_at:new Date().toISOString()})});
+      return res.status(200).json({ok:true,notified:["firechief@jaspercity.com","jfdtraining@jaspercity.com"]});
+    }
     const checkId = Number(req.body?.check_id);
     if (!Number.isSafeInteger(checkId) || checkId < 1) return res.status(400).json({ error: "A valid apparatus check ID is required." });
     const rows = await supa("apparatus_checks?select=check_id,apparatus_id,performed_by,check_date,check_time,status,checklist,notes,problem_count,email_status,emailed_at&check_id=eq." + checkId + "&performed_by=eq." + encodeURIComponent(user.id));
