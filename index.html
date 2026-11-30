@@ -2859,7 +2859,18 @@ async function loadIncidents(){
     list.innerHTML='<div class="card p-5 text-sm text-slate-500">No incidents have been received yet.</div>';
     return;
   }
-  list.innerHTML=ir.data.map(i=>{
+  // Keep the main incident-card view focused on the most recent rolling 10 days.
+  // Older incidents remain in the database and are still available in historical Reports.
+  const incidentCardCutoff=Date.now()-(10*24*60*60*1000);
+  const recentIncidents=ir.data.filter(i=>{
+    const dispatchMs=Date.parse(i.dispatch_time||"");
+    return Number.isFinite(dispatchMs)&&dispatchMs>=incidentCardCutoff;
+  });
+  if(!recentIncidents.length){
+    list.innerHTML='<div class="card p-5 text-sm text-slate-500">No incidents in the last 10 days. Older incidents remain available in historical Reports.</div>';
+    return;
+  }
+  list.innerHTML=recentIncidents.map(i=>{
     const d=details.find(x=>Number(x.incident_id)===Number(i.incident_id)||x.cad===i.cad)||{};
     const reports=Array.isArray(i.reports)?i.reports:[];
     const reportCount=reports.length;
