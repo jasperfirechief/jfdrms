@@ -519,7 +519,7 @@ async function handleManualShiftPackage(req,res,mode="email") {
       supa("stations?select=station_id,station_name"),
       supa("apparatus?select=apparatus_id,unit_number")
     ]):[[],[],[],[],[]];
-    const [specialEventRows,checks,training,incidents,standalone,hydrantInspections,hydrantFlowTests,activityPersonnel]=await Promise.all([
+    const [specialEventRows,checks,training,incidents,standalone,hydrantInspections,hydrantFlowTests,activityPersonnel,inspections]=await Promise.all([
       supa("staffing_special_events?select=event_id,event_date,event_name,location,start_time,end_time,details,personnel_needed,staffing_special_event_signups(personnel_id,signup_type,personnel(first_name,last_name))&event_date=eq."+encodeURIComponent(date)+"&cancelled_at=is.null&order=start_time"),
       supa("apparatus_checks?select=*&check_date=eq."+encodeURIComponent(date)+"&order=apparatus_id,check_time"),
       supa("training_records?select=*,training_attendees(hours,personnel_name,shift_at_training,personnel(first_name,last_name))&training_date=eq."+encodeURIComponent(date)+"&shift=eq."+shift+"&conducted=eq.true&order=shift"),
@@ -527,7 +527,8 @@ async function handleManualShiftPackage(req,res,mode="email") {
       supa("standalone_reports?select=*&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at"),
       supa("hydrant_inspections?select=hydrant_id,inspected_at,inspector,created_by,created_at&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at"),
       supa("hydrant_flow_tests?select=hydrant_id,test_hydrant_id,flow_hydrant_id,tested_at,tester,created_by,created_at,static_pressure,residual_pressure,calculated_flow_gpm,rate_gpm&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at"),
-      supa("personnel?select=id,first_name,last_name,auth_user_id")
+      supa("personnel?select=id,first_name,last_name,auth_user_id"),
+      supa("inspections?select=*&inspection_date=eq."+encodeURIComponent(date)+"&order=inspection_time")
     ]);
     const peopleByAuth=new Map((activityPersonnel||[]).filter(p=>p.auth_user_id).map(p=>[String(p.auth_user_id),[p.first_name,p.last_name].filter(Boolean).join(" ")]));
     const preplans=await supa("preincident_plans?select=id,title,address,property_name,created_at,updated_at,created_by,updated_by");
@@ -543,7 +544,12 @@ async function handleManualShiftPackage(req,res,mode="email") {
     await addPdf("02 - Apparatus Checks.pdf",await makeChecksPdf(date,checks||[]));
     await addPdf("03 - Training Reports.pdf",await makeTrainingPdf(training||[]));
     await addPdf("04 - Hydrant Activity Report.pdf",await makeHydrantPdf(date,hydrantInspections||[],hydrantFlowTests||[],peopleByAuth));
-    let n=5,reportCount=0;
+    const inspectionSections=(inspections||[]).map(x=>({title:(x.occupancy_name||"Fire Inspection")+" • "+date,rows:[
+      ["Address",x.address],["Inspector",x.inspector_name],["Inspection time",x.inspection_time],["Inspection type",x.inspection_type],["Occupancy type",x.occupancy_type],["Square footage",x.square_footage],["Contact",x.contact_name],["Contact phone",x.contact_phone],["Contact email",x.email],["Status",x.status],
+      ["Checklist results",x.results?JSON.stringify(x.results):JSON.stringify(x.checklist||{})],["Acceptance tests",x.acceptance_tests?JSON.stringify(x.acceptance_tests):""],["Remarks",x.remarks||x.notes],["Reinspection date",x.reinspection_date],["Representative signature date",x.representative_signature_date]
+    ]}));
+    await addPdf("05 - Fire Inspection Reports.pdf",await makeTablePdf("FIRE INSPECTION REPORTS",inspectionSections.length?inspectionSections:[{title:"FIRE INSPECTIONS • "+date,rows:[["Result","No fire inspection reports were recorded for this shift date."]]}]));
+    let n=6,reportCount=0;
     for(const incident of incidents||[]){
       const reports=Array.isArray(incident.reports)?incident.reports:[];
       if(!reports.length)continue;
