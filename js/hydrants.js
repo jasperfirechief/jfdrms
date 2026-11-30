@@ -227,7 +227,7 @@
         }
         const failed=Object.entries(checklist).filter(([k,v])=>!k.endsWith("_remarks")&&v===false).map(([k])=>k);
         const payload={hydrant_id:id,inspected_at:date,inspector:person,checklist,accessible:checklist.accessible,leaks:checklist.caps_gaskets===false,damage:checklist.barrel_valve===false,operational:checklist.barrel_valve!==false&&checklist.drain!==false,condition:failed.length?"Needs attention":"Satisfactory",deficiencies:failed.map(k=>checklist[k+"_remarks"]).filter(Boolean).join("; "),corrective_action:Object.entries(checklist).filter(([k,v])=>k.endsWith("_remarks")&&v).map(([k,v])=>v).join("; "),follow_up_status:failed.length?"Open":"Closed",notes:$("hydrantInspectionNotes").value.trim(),created_by:typeof me!=="undefined"?(me?.id||null):null};
-        r=await db.from("hydrant_inspections").insert(payload);
+        r=await db.from("hydrant_inspections").insert(payload).select("id").single();
       }else{
         const calc=calcFlow(),orifice=Number($("hf_orifice").value),pitot=Number($("hf_pitot").value),stat=Number($("hf_static").value),resid=Number($("hf_residual").value);
         if(!id)return alert("Select the flow hydrant (F) from the schedule or dropdown.");if(!testHydrantId)return alert("Select the test hydrant (T).");if(!currentSchedule().some(x=>x.task_type==="flow_test"&&assetKey(x.test_hydrant_id)===assetKey(testHydrantId)&&assetKey(x.flow_hydrant_id)===assetKey(id)))return alert("The selected T/F combination does not match a scheduled pair for this shift/month.");if(!(orifice>0&&pitot>0&&stat>resid&&resid>=0))return alert("Enter valid outlet diameter, pitot, static and residual readings. Static must be greater than residual.");
@@ -235,6 +235,19 @@
         r=await db.from("hydrant_flow_tests").insert(payload);
       }
       if(r.error)throw r.error;
+      if(kind==="inspection"&&failed.length){
+        try{
+          const session=(await db.auth.getSession()).data?.session;
+          if(!session)throw new Error("Authentication required.");
+          const alertResponse=await fetch("/api/hydrant-issue-alert",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({inspection_id:r.data?.id})});
+          let alertResult={};try{alertResult=await alertResponse.json()}catch{}
+          if(!alertResponse.ok)throw new Error(alertResult.error||alertResponse.statusText||"Notification failed.");
+        }catch(notificationError){
+          console.error("Hydrant issue email notification failed:",notificationError);
+          status("Inspection saved, but the immediate issue email failed: "+(notificationError?.message||String(notificationError)),true);
+          alert("The hydrant inspection was saved, but the issue notification could not be sent. Please notify the Fire Chief and JFD Training directly.");
+        }
+      }
       $("hydrantRecordForm").classList.add("hiddenx");status((kind==="inspection"?"Inspection":"Flow test")+" saved for hydrant "+id+".");
       await refresh();
     }catch(e){status("Could not save record: "+(e?.message||String(e)),true);alert("Could not save hydrant record: "+(e?.message||String(e)))}
