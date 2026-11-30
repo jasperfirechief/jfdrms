@@ -182,7 +182,7 @@
     plans=r.data||[];plansLoaded=true;renderCards();drawMarkers();attachIncidentButtons();
   }
   function hydrantIcon(id){
-    return L.divIcon({className:"jfd-preplan-hydrant-icon",html:'<span style="display:flex;align-items:center;justify-content:center;min-width:42px;height:27px;padding:0 5px;border:2px solid #fff;border-radius:6px;background:#c62828;box-shadow:0 1px 5px #0009;color:#fff;font-size:12px;font-weight:900">'+esc(id)+'</span>',iconSize:[48,29],iconAnchor:[24,14]});
+    return L.divIcon({className:"jfd-preplan-hydrant-icon",html:'<div style="display:flex;flex-direction:column;align-items:center;filter:drop-shadow(0 2px 3px #0008)"><svg width="34" height="40" viewBox="0 0 34 40" aria-hidden="true"><path d="M11 5h12v5h4v5h3v7h-4v10H8V22H4v-7h3v-5h4z" fill="#c62828" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M13 2h8v4h-8zM15 1h4M8 17H3m28 0h-5M12 32v4h10v-4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M14 12h6v15h-6z" fill="#fff" opacity=".22"/></svg><span style="margin-top:-1px;padding:1px 4px;border:1px solid #fff;border-radius:5px;background:#fff;color:#111827;font-size:10px;line-height:12px;font-weight:900;white-space:nowrap">'+esc(id)+'</span></div>',iconSize:[46,56],iconAnchor:[23,50]});
   }
   function preplanIcon(){
     return L.divIcon({className:"jfd-preplan-pp-icon",html:'<span style="display:flex;align-items:center;justify-content:center;width:36px;height:36px;border:3px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#174ea6;box-shadow:0 2px 6px #0009;color:#fff;font-size:13px;font-weight:900"><span style="transform:rotate(45deg)">PP</span></span>',iconSize:[36,36],iconAnchor:[18,34]});
