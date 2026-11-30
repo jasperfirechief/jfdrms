@@ -393,7 +393,36 @@ async function makeSandboxIncidentPdf(incident={},report={}){
  }
  return pdf.save({objectsPerTick:Infinity});
 }
+async function makeCancelledEnRoutePdf(incident={},report={}){
+ const c=report?.data?.cancelledEnRoute||{};
+ const pdf=await PDFDocument.create(),reg=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
+ const W=612,H=792,m=44,usable=W-2*m,red=rgb(.58,.05,.08),ink=rgb(.10,.15,.22),muted=rgb(.38,.42,.48),line=rgb(.82,.85,.89),light=rgb(.94,.96,.98);
+ const logo=await embedJfdLogoSafely(pdf),dims=logo?logo.scaleToFit(48,42):{width:0,height:0};
+ let page,y,no=0;
+ const clean=v=>String(v??"").replace(/\\s+/g," ").trim();
+ const wrap=(v,font,size,width)=>{const words=String(v??"").split(/\\s+/).filter(Boolean),out=[];let row="";for(const w of words){const n=row?row+" "+w:w;if(row&&font.widthOfTextAtSize(n,size)>width){out.push(row);row=w}else row=n}if(row)out.push(row);return out.length?out:[""]};
+ const next=()=>{page=pdf.addPage([W,H]);no++;page.drawRectangle({x:0,y:H-8,width:W,height:8,color:red});if(logo)page.drawImage(logo,{x:m,y:H-57+(42-dims.height)/2,width:dims.width,height:dims.height});safeDrawText(page,"JASPER FIRE DEPARTMENT",{x:m+60,y:H-27,size:15,font:bold,color:ink});safeDrawText(page,"10 18th Street East · Jasper, Alabama 35501 · 205-221-8509",{x:m+60,y:H-41,size:7.5,font:reg,color:muted});safeDrawText(page,"CANCELLED EN ROUTE",{x:m+60,y:H-57,size:10,font:bold,color:red});page.drawLine({start:{x:m,y:H-70},end:{x:W-m,y:H-70},thickness:1,color:red});y=H-94;};
+ const section=t=>{if(y<100)next();page.drawRectangle({x:m,y:y-20,width:usable,height:21,color:light});safeDrawText(page,t.toUpperCase(),{x:m+8,y:y-13,size:8,font:bold,color:ink});y-=30;};
+ const field=(label,value)=>{const v=clean(value);if(!v)return;const lines=wrap(v,reg,9,usable-155),h=Math.max(22,lines.length*12+7);if(y-h<58)next();safeDrawText(page,label,{x:m+7,y:y-12,size:7.5,font:bold,color:muted});lines.forEach((ln,i)=>safeDrawText(page,ln,{x:m+155,y:y-12-i*12,size:9,font:reg,color:ink}));page.drawLine({start:{x:m,y:y-h},end:{x:W-m,y:y-h},thickness:.4,color:line});y-=h;};
+ const two=(a,b)=>{const gap=10,w=(usable-gap)/2;for(const [x,label,value] of [[m,a[0],a[1]],[m+w+gap,b[0],b[1]]]){const v=clean(value);page.drawRectangle({x,y:y-30,width:w,height:28,borderWidth:.5,borderColor:line});safeDrawText(page,label,{x:x+6,y:y-11,size:6.8,font:bold,color:muted});safeDrawText(page,v||"—",{x:x+6,y:y-23,size:8.5,font:reg,color:ink});}y-=36;if(y<90)next();};
+ next();
+ section("Incident Information");
+ two(["CAD / Incident",incident.cad||c.cad],["Incident Date",c.date||incident.incident_date]);
+ two(["Shift",c.shift],["Call Type",c.callType]);
+ field("Incident Type",c.incidentType);field("Location",c.location||incident.location);
+ section("Cancellation Details");
+ two(["Call / Dispatch Time",c.dispatchTime],["Cancelled Time",c.cancelledTime]);
+ field("Cancelled Apparatus",(c.apparatus||[]).map(a=>a.unit_number||a.name||a.unit||"Apparatus").join(", "));
+ field("Reason for Cancellation",c.reason);
+ section("Verification");
+ field("Verified By",c.verifiedByName||report.completed_by||report.created_by);
+ field("Verified At",c.verifiedAt?new Date(c.verifiedAt).toLocaleString("en-US",{timeZone:"America/Chicago"}):report.finished_at);
+ for(const p of pdf.getPages()){p.drawLine({start:{x:m,y:34},end:{x:W-m,y:34},thickness:.5,color:line});safeDrawText(p,"Jasper Fire Department · Official Incident Record",{x:m,y:21,size:7,font:reg,color:muted});safeDrawText(p,"Page "+(pdf.getPages().indexOf(p)+1),{x:W-m-35,y:21,size:7,font:reg,color:muted});}
+ return pdf.save({objectsPerTick:Infinity});
+}
 export async function makePdf(incident={},reports=[]){
+ const cancelledReport=(reports||[]).find(r=>r?.report_type==="cancelled_en_route");
+ if(cancelledReport)return makeCancelledEnRoutePdf(incident,cancelledReport);
  const sandboxReport=(reports||[]).find(r=>r?.data?.sandboxRecord);
  if(sandboxReport){
     const baseBytes=await makeSandboxIncidentPdf(incident,sandboxReport);
