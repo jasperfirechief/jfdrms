@@ -143,11 +143,12 @@ export default async function handler(req,res){
     const saved=await rest("inspections",auth,{method:"POST",body:JSON.stringify(row)}); const inspection=saved[0];
     const pdfBytes=await makePdf({...body,inspector_name:inspectorName});
     let emailStatus="not_configured";
-    const key=process.env.SENDGRID_API_KEY; const from=process.env.SENDGRID_FROM_EMAIL||"noreply@jaspercity.com";
-    const recipients=["deputyfirechief@jaspercity.com"]; if(body.email&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)&&body.email.toLowerCase()!=="deputyfirechief@jaspercity.com")recipients.push(body.email);
-    if(key){
-      const sg=await fetch("https://api.sendgrid.com/v3/mail/send",{method:"POST",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({personalizations:[{to:recipients.map(email=>({email}))}],from:{email:from,name:"Jasper Fire Department"},subject:"Fire Inspection Report - "+body.occupancy_name,content:[{type:"text/plain",value:"Attached is the completed fire inspection report for "+body.occupancy_name+"."}],attachments:[{content:Buffer.from(pdfBytes).toString("base64"),type:"application/pdf",filename:"Jasper-Fire-Inspection-"+inspection.inspection_id+".pdf",disposition:"attachment"}]})});
-      if(!sg.ok)throw new Error("Inspection saved, but email delivery failed: "+await sg.text());
+    const key=process.env.BREVO_API_KEY,from=process.env.BREVO_FROM_EMAIL;
+    const recipients=["deputyfirechief@jaspercity.com"];
+    if(body.email&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)&&!recipients.includes(body.email.toLowerCase()))recipients.push(body.email.toLowerCase());
+    if(key&&from){
+      const sent=await fetch("https://api.brevo.com/v3/smtp/email",{method:"POST",headers:{"api-key":key,"Content-Type":"application/json","accept":"application/json"},body:JSON.stringify({sender:{email:from,name:"Jasper Fire Department"},to:recipients.map(email=>({email})),subject:"Fire Inspection Report - "+body.occupancy_name,textContent:"Attached is the completed fire inspection report for "+body.occupancy_name+".",attachment:[{content:Buffer.from(pdfBytes).toString("base64"),name:"Jasper-Fire-Inspection-"+inspection.inspection_id+".pdf"}]})});
+      if(!sent.ok)throw new Error("Inspection saved, but Brevo email delivery failed: "+await sent.text());
       emailStatus="sent"; await rest("inspections?inspection_id=eq."+encodeURIComponent(inspection.inspection_id),auth,{method:"PATCH",body:JSON.stringify({email_status:"sent",emailed_at:new Date().toISOString()})});
     }
     return res.status(200).json({ok:true,inspection_id:inspection.inspection_id,email_status:emailStatus});
