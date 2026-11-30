@@ -2293,7 +2293,7 @@ async function fetchAllIncidentsForReports(){
   return rows;
 }
 function reportTypeLabel(rep){return rep?.report_type==="cancelled_en_route"?"Cancelled En Route":rep?.data?.rUnifiedIncidentReport?"Incident Report":String(rep?.report_type||"").startsWith("pcr_")?"Patient Care Report":"Fire Incident Report";}
-function reportStatusLabel(status){return ({draft:"Draft",complete:"Completed",cancelled_en_route:"Cancelled En Route · Complete",ready_for_neris:"Awaiting NERIS Review",submitted_to_neris:"Submitted to NERIS",neris_deleted:"Deleted from NERIS"}[status]||humanReportKey(status||"Saved"));}
+function reportStatusLabel(status){return ({draft:"Draft",complete:"Completed",ready_for_neris:"Awaiting NERIS Review",submitted_to_neris:"Submitted to NERIS",neris_deleted:"Deleted from NERIS"}[status]||humanReportKey(status||"Saved"));}
 function reportsHome(){
  const rows=window._jfdReportRows||[],c={draft:0,fire:0,pcr:0,ready_for_neris:0,submitted_to_neris:0,neris_deleted:0},readyIncidentCads=new Set();
  if(profile?.app_role==="clerk"){
@@ -3618,7 +3618,7 @@ window.jfdCancelEnRoute=async function(payload){
  if(["complete","awaiting_neris"].includes(String(dr.data.status||"")))throw new Error("This incident has already been completed.");
  const now=new Date().toISOString(),reportId=crypto.randomUUID();
  const data={cancelledEnRoute:{date:payload.date||"",shift:payload.shift||"",callType:payload.callType||"",incidentType:payload.incidentType||"",location:payload.location||ir.data.location||"",dispatchTime:dispatch,cancelledTime:cancelled,apparatus:payload.apparatus,reason,verifiedAt:now,verifiedBy:(me?.id||null),verifiedByName:[me?.first_name,me?.last_name].filter(Boolean).join(" ")}};
- const report={report_id:reportId,report_type:"cancelled_en_route",status:"cancelled_en_route",data,created_at:now,updated_at:now,finished_at:now,created_by:me?.id||null};
+ const report={report_id:reportId,report_type:"cancelled_en_route",status:"complete",data,created_at:now,updated_at:now,finished_at:now,created_by:me?.id||null};
  const reports=Array.isArray(ir.data.reports)?ir.data.reports.slice():[];
  if(reports.some(x=>x?.report_type==="cancelled_en_route"))throw new Error("A Cancelled En Route record already exists for this incident.");
  reports.unshift(report);
