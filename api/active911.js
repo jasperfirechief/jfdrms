@@ -1,5 +1,5 @@
 const SUPABASE_URL = "https://audgtwcctdoiptuekqvn.supabase.co";
-const SUPABASE_ANON_KEY = "sb_publishable_oiWaymVcSB3UuhzNsO5kSg_ghVfnOwz";
+const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 export default async function handler(req, res) {
   if (req.method === "GET") {
@@ -29,12 +29,15 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, error: "Invalid JSON payload" });
     }
 
+    if (!SUPABASE_SERVICE_KEY) {
+      return res.status(500).json({ ok: false, error: "Webhook database service is not configured" });
+    }
     const response = await fetch(SUPABASE_URL + "/rest/v1/rpc/ingest_active911_webhook", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "apikey": SUPABASE_ANON_KEY,
-        "Authorization": "Bearer " + SUPABASE_ANON_KEY
+        "apikey": SUPABASE_SERVICE_KEY,
+        "Authorization": "Bearer " + SUPABASE_SERVICE_KEY
       },
       body: JSON.stringify({ p_secret: secret, p_payload: payload })
     });
