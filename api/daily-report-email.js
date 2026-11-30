@@ -498,7 +498,7 @@ async function sendReinspectionReminders(now = new Date()) {
 async function handleManualShiftPackage(req,res,mode="email") {
   try {
     if(!SUPABASE_SERVICE_KEY||!process.env.BREVO_API_KEY||!process.env.BREVO_FROM_EMAIL)throw new Error("Report package service is not configured.");
-    const token=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+    const token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
     if(!token)return res.status(401).json({error:"Sign in required."});
     const auth=await fetch(SUPABASE_URL+"/auth/v1/user",{headers:{apikey:"sb_publishable_oiWaymVcSB3UuhzNsO5kSg_ghVfnOwz",Authorization:"Bearer "+token}});
     if(!auth.ok)return res.status(401).json({error:"Invalid session."});
@@ -507,7 +507,7 @@ async function handleManualShiftPackage(req,res,mode="email") {
     const profile=profiles?.[0];
     if(!profile?.active||profile.app_role!=="admin")return res.status(403).json({error:"Administrator access required."});
     const body=req.body||{},date=String(body.date||""),shift=String(body.shift||"").toUpperCase();
-    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!["A","B","C"].includes(shift))return res.status(400).json({error:"Choose a valid shift date and A, B, or C shift."});
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!["A","B","C"].includes(shift))return res.status(400).json({error:"Choose a valid shift date and A, B, or C shift."});
     const startUtc=zoned7amUtc(date).toISOString(),endUtc=zoned7amUtc(nextDate(date)).toISOString();
     const staffing=await supa("daily_staffing?select=*&staffing_date=eq."+encodeURIComponent(date)+"&shift=eq."+shift);
     const staffingIds=(staffing||[]).map(x=>x.staffing_id).filter(Boolean);
@@ -582,7 +582,7 @@ async function handleManualShiftPackage(req,res,mode="email") {
       return res.status(200).send(Buffer.from(combined));
     }
     const recipient=String(user.email||"").trim().toLowerCase();
-    const to=/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient)?recipient:"firechief@jaspercity.com";
+    const to=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)?recipient:"firechief@jaspercity.com";
     await sendDepartmentMail({to,subject:"Jasper Fire Department - Daily Report Package - "+date+" - "+shift+" Shift",text:"Attached is the complete daily report package for "+date+" "+shift+" Shift (0700 through 0700 Central).\n\nIncluded PDFs: "+pdfs.length+"\nIncident / standalone reports: "+reportCount+"\nApparatus checks: "+(checks||[]).length+"\nTraining reports: "+(training||[]).length+"\nHydrant inspections: "+(hydrantInspections||[]).length+"\nHydrant flow tests: "+(hydrantFlowTests||[]).length+"\n\nJasper Fire Department RMS",attachments:[{content:Buffer.from(combined).toString("base64"),filename}]});
     return res.status(200).json({ok:true,recipient:to,date,shift,pdf_count:pdfs.length,incident_report_count:reportCount,apparatus_checks:(checks||[]).length,training_reports:(training||[]).length,hydrant_inspections:(hydrantInspections||[]).length,hydrant_flow_tests:(hydrantFlowTests||[]).length});
   }catch(error){console.error("Manual shift report package failed",error);return res.status(500).json({error:error?.message||"Could not generate the shift report package."});}
