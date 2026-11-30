@@ -239,7 +239,7 @@
         try{
           const session=(await db.auth.getSession()).data?.session;
           if(!session)throw new Error("Authentication required.");
-          const alertResponse=await fetch("/api/hydrant-issue-alert",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({inspection_id:r.data?.id})});
+          const alertResponse=await fetch("/api/apparatus-problem-alert",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({hydrant_inspection_id:r.data?.id})});
           let alertResult={};try{alertResult=await alertResponse.json()}catch{}
           if(!alertResponse.ok)throw new Error(alertResult.error||alertResponse.statusText||"Notification failed.");
         }catch(notificationError){
