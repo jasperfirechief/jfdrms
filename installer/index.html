@@ -53,7 +53,7 @@
 <script>
 const SUPABASE_URL="https://audgtwcctdoiptuekqvn.supabase.co";
 const SUPABASE_KEY="sb_publishable_oiWaymVcSB3UuhzNsO5kSg_ghVfnOwz";
-const authClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true,flowType:"pkce"}});
+const authClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true}});
 const $=id=>document.getElementById(id);
 function show(which){$("requestView").classList.toggle("hidden",which!=="request");$("passwordView").classList.toggle("hidden",which!=="password");$("doneView").classList.toggle("hidden",which!=="done")}
 function validPassword(p){return p.length>=8&&/[A-Za-z]/.test(p)&&/[0-9]/.test(p)}
