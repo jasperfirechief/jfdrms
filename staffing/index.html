@@ -91,5 +91,5 @@ $("saveShiftEvent").onclick=async()=>{try{const id=$("shiftEventId").value,field
 $("saveEvent").onclick=async()=>{try{const id=$("eventId").value,fields={event_id:id,event_name:$("eventName").value,event_date:$("eventDate").value,location:$("eventLocation").value,start_time:$("eventStart").value,end_time:$("eventEnd").value,details:$("eventDetails").value,personnel_needed:Number($("eventNeeded").value)};if(!fields.event_name||!fields.event_date||!fields.personnel_needed)throw Error("Enter an event name, date, and personnel requirement.");await api(id?"update":"create",fields);selected=fields.event_date;cursor=new Date(selected+"T12:00:00");clearEvent();await refreshAll()}catch(e){alert(e.message)}};
 (async()=>{const {data}=await db.auth.getSession();if(data.session?.user){try{await initialize(data.session.user)}catch(e){await db.auth.signOut({scope:"local"});$("loginError").textContent=e.message}}})();
 </script>
-<script src="/js/shift-swaps.js"></script>
+<script src="/shift-swaps.js"></script>
 </body></html>
