@@ -12,7 +12,7 @@ body{background:#f1f5f9;color:#0f172a;font-family:Arial,sans-serif}.card{backgro
 <body>
 <div id="loginView" class="min-h-screen flex items-center justify-center p-4">
  <form id="loginForm" class="card w-full max-w-md p-7">
-  <div class="text-center mb-6"><div class="text-red-800 font-black tracking-widest text-sm">JASPER FIRE DEPARTMENT</div><h1 class="text-2xl font-black mt-2">Staffing</h1><p class="text-sm text-slate-500 mt-1">Sign in with your JFDRMS account</p><button id="installAppBtn" type="button" class="mt-4 w-full border-2 border-red-800 text-red-800 rounded-lg p-3 font-bold">Install JFD STAFFING</button><p id="installHelp" class="text-xs text-slate-500 mt-2" aria-live="polite">Install the calendar on this device for quick access.</p><button id="installAppBtn" type="button" class="mt-4 w-full border-2 border-red-800 text-red-800 rounded-lg p-3 font-bold">Install JFD STAFFING</button><p id="installHelp" class="text-xs text-slate-500 mt-2" aria-live="polite">Install the calendar on this device for quick access.</p></div>
+  <div class="text-center mb-6"><div class="text-red-800 font-black tracking-widest text-sm">JASPER FIRE DEPARTMENT</div><h1 class="text-2xl font-black mt-2">Staffing</h1><p class="text-sm text-slate-500 mt-1">Sign in with your JFDRMS account</p><button id="installAppBtn" type="button" class="mt-4 w-full border-2 border-red-800 text-red-800 rounded-lg p-3 font-bold">Install JFD STAFFING</button><p id="installHelp" class="text-xs text-slate-500 mt-2" aria-live="polite">Install the calendar on this device for quick access.</p></div>
   <label class="block text-sm font-semibold mb-3">Email<input id="email" type="email" autocomplete="username" required class="mt-1 w-full border rounded-lg p-3"></label>
   <label class="block text-sm font-semibold mb-4">Password<input id="password" type="password" autocomplete="current-password" required class="mt-1 w-full border rounded-lg p-3"></label>
   <button id="loginBtn" class="w-full bg-red-800 text-white rounded-lg p-3 font-bold">Sign in</button><p id="loginError" class="text-red-700 text-sm mt-3"></p>
@@ -148,8 +148,8 @@ $("saveFirstPassword").onclick=async()=>{
   const response=await fetch(SUPABASE_URL+"/functions/v1/complete-first-login-password",{method:"POST",headers:{"Content-Type":"application/json",apikey:SUPABASE_KEY,Authorization:"Bearer "+session.access_token},body:JSON.stringify({password})});
   const result=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(result.error||"Unable to save your new password.");
-  const refreshed=await db.auth.refreshSession();if(refreshed.error)throw refreshed.error;
-  firstPasswordUser=refreshed.data.session?.user||firstPasswordUser;
+  const signedIn=await db.auth.signInWithPassword({email:$("email").value.trim(),password});if(signedIn.error)throw signedIn.error;
+  firstPasswordUser=signedIn.data.user||firstPasswordUser;
   status.classList.add("text-green-700");status.textContent="Password saved. Now install JFD STAFFING on this device.";
   $("firstNewPassword").classList.add("hidden");$("firstConfirmPassword").classList.add("hidden");button.classList.add("hidden");
   $("installAfterPassword").classList.remove("hidden");
