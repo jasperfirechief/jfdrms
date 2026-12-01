@@ -12,7 +12,7 @@ body{background:#f1f5f9;color:#0f172a;font-family:Arial,sans-serif}.card{backgro
 <body>
 <div id="loginView" class="min-h-screen flex items-center justify-center p-4">
  <form id="loginForm" class="card w-full max-w-md p-7">
-  <div class="text-center mb-6"><div class="text-red-800 font-black tracking-widest text-sm">JASPER FIRE DEPARTMENT</div><h1 class="text-2xl font-black mt-2">Staffing</h1><p class="text-sm text-slate-500 mt-1">Sign in with your JFDRMS account</p></div>
+  <div class="text-center mb-6"><div class="text-red-800 font-black tracking-widest text-sm">JASPER FIRE DEPARTMENT</div><h1 class="text-2xl font-black mt-2">Staffing</h1><p class="text-sm text-slate-500 mt-1">Sign in with your JFDRMS account</p><button id="installAppBtn" type="button" class="mt-4 w-full border-2 border-red-800 text-red-800 rounded-lg p-3 font-bold">Install JFD STAFFING</button><p id="installHelp" class="text-xs text-slate-500 mt-2" aria-live="polite">Install the calendar on this device for quick access.</p></div>
   <label class="block text-sm font-semibold mb-3">Email<input id="email" type="email" autocomplete="username" required class="mt-1 w-full border rounded-lg p-3"></label>
   <label class="block text-sm font-semibold mb-4">Password<input id="password" type="password" autocomplete="current-password" required class="mt-1 w-full border rounded-lg p-3"></label>
   <button id="loginBtn" class="w-full bg-red-800 text-white rounded-lg p-3 font-bold">Sign in</button><p id="loginError" class="text-red-700 text-sm mt-3"></p>
@@ -142,6 +142,22 @@ $("clearShiftEvent").onclick=clearShiftEvent;
 $("saveShiftEvent").onclick=async()=>{try{const id=$("shiftEventId").value,fields={event_id:id,event_title:$("shiftEventTitle").value,event_date:$("shiftEventDate").value,start_time:$("shiftEventStart").value,end_time:$("shiftEventEnd").value,details:$("shiftEventDetails").value};if(!fields.event_title||!fields.event_date)throw Error("Enter a shift event title and date.");await api(id?"update":"create",fields,"shift_calendar_events");selected=fields.event_date;cursor=new Date(selected+"T12:00:00");clearShiftEvent();await refreshAll()}catch(e){alert(e.message)}};
 $("saveEvent").onclick=async()=>{try{const id=$("eventId").value,fields={event_id:id,event_name:$("eventName").value,event_date:$("eventDate").value,location:$("eventLocation").value,start_time:$("eventStart").value,end_time:$("eventEnd").value,details:$("eventDetails").value,personnel_needed:Number($("eventNeeded").value)};if(!fields.event_name||!fields.event_date||!fields.personnel_needed)throw Error("Enter an event name, date, and personnel requirement.");await api(id?"update":"create",fields);selected=fields.event_date;cursor=new Date(selected+"T12:00:00");clearEvent();await refreshAll()}catch(e){alert(e.message)}};
 (async()=>{const {data}=await db.auth.getSession();if(data.session?.user){const recovery=location.hash.includes("type=recovery")||new URLSearchParams(location.search).get("type")==="recovery";if(recovery){$("recoveryPanel").classList.remove("hidden");$("loginError").textContent="Use the form below to create your password."}else{try{await initialize(data.session.user)}catch(e){await db.auth.signOut({scope:"local"});$("loginError").textContent=e.message}}}})();
+let deferredInstallPrompt=null;
+window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();deferredInstallPrompt=event;});
+$("installAppBtn").onclick=async()=>{
+ const help=$("installHelp");
+ if(window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone){help.textContent="JFD STAFFING is already installed on this device.";return;}
+ if(deferredInstallPrompt){
+  deferredInstallPrompt.prompt();
+  const choice=await deferredInstallPrompt.userChoice;
+  help.textContent=choice.outcome==="accepted"?"JFD STAFFING installation started.":"Installation was cancelled.";
+  deferredInstallPrompt=null;
+ }else{
+  const ua=navigator.userAgent;
+  help.textContent=/iPhone|iPad|iPod/i.test(ua)?"In Safari, tap Share, then Add to Home Screen.":/Android/i.test(ua)?"In Chrome, open the menu (⋮), then tap Install app or Add to Home screen.":"In Chrome or Edge, use the install icon in the address bar, or open the browser menu and choose Install JFD STAFFING.";
+ }
+};
+window.addEventListener("appinstalled",()=>{$("installHelp").textContent="JFD STAFFING was installed successfully.";});
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
 </script>
 <script src="/shift-swaps.js"></script>
