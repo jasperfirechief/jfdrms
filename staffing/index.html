@@ -148,8 +148,8 @@ $("saveFirstPassword").onclick=async()=>{
   const response=await fetch(SUPABASE_URL+"/functions/v1/complete-first-login-password",{method:"POST",headers:{"Content-Type":"application/json",apikey:SUPABASE_KEY,Authorization:"Bearer "+session.access_token},body:JSON.stringify({password})});
   const result=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(result.error||"Unable to save your new password.");
-  const refreshed=await db.auth.refreshSession();if(refreshed.error)throw refreshed.error;
-  firstPasswordUser=refreshed.data.session?.user||firstPasswordUser;
+  const signedIn=await db.auth.signInWithPassword({email:$("email").value.trim(),password});if(signedIn.error)throw signedIn.error;
+  firstPasswordUser=signedIn.data.user||firstPasswordUser;
   status.classList.add("text-green-700");status.textContent="Password saved. Now install JFD STAFFING on this device.";
   $("firstNewPassword").classList.add("hidden");$("firstConfirmPassword").classList.add("hidden");button.classList.add("hidden");
   $("installAfterPassword").classList.remove("hidden");
