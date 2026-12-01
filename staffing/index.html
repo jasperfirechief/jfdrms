@@ -53,7 +53,7 @@ body{background:#f1f5f9;color:#0f172a;font-family:Arial,sans-serif}.card{backgro
 const SUPABASE_URL="https://audgtwcctdoiptuekqvn.supabase.co";
 const SUPABASE_KEY="sb_publishable_oiWaymVcSB3UuhzNsO5kSg_ghVfnOwz";
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:false}});
-let me=null,profile=null,personnelId=null,personnel=[],crew=[],cursor=new Date(),selected=localDate(new Date()),monthRecords=[],eventCache=[],shiftEventCache=[],personnelCache=[],eventLoadError="";
+let me=null,profile=null,personnelId=null,personnel=[],crew=[],cursor=new Date(),selected=localDate(new Date()),monthRecords=[],eventCache=[],shiftEventCache=[],personnelCache=[],eventLoadError="",staffRealtimeChannel=null,staffRealtimeTimer=null;
 const $=id=>document.getElementById(id), esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function localDate(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function shiftFor(date){const d=new Date(date+"T12:00:00Z"),a=new Date("2027-01-01T12:00:00Z"),n=Math.round((d-a)/86400000),c=((n%3)+3)%3;return ["C","A","B"][c]}
@@ -111,9 +111,22 @@ function editShiftEvent(id){const e=shiftEventCache.find(x=>x.event_id===id);if(
 function clearEvent(){["eventId","eventName","eventLocation","eventStart","eventEnd","eventDetails"].forEach(k=>$(k).value="");$("eventDate").value=selected;$("eventNeeded").value=1;$("eventFormTitle").textContent="Schedule a Special Event"}
 async function editEvent(id){const e=eventCache.find(x=>x.event_id===id);if(!e)return;const map={eventId:e.event_id,eventName:e.event_name,eventLocation:e.location,eventDate:e.event_date,eventStart:String(e.start_time).slice(0,5),eventEnd:String(e.end_time).slice(0,5),eventDetails:e.details||"",eventNeeded:e.personnel_needed};Object.entries(map).forEach(([k,v])=>$(k).value=v);$("eventFormTitle").textContent="Edit Special Event"}
 async function refreshAll(){await loadMonth();await loadDetails()}
+function startStaffRealtime(){
+ if(staffRealtimeChannel){db.removeChannel(staffRealtimeChannel);staffRealtimeChannel=null}
+ const tables=["daily_staffing","daily_app_assignments","daily_personnel_assignments","daily_staffing_events","shift_swap_requests","shift_swap_history","staffing_calendar_events","staffing_special_events","staffing_special_event_signups"];
+ let channel=db.channel("jfd-staffing-live-"+me.id);
+ for(const table of tables)channel=channel.on("postgres_changes",{event:"*",schema:"public",table},()=>{
+  clearTimeout(staffRealtimeTimer);
+  staffRealtimeTimer=setTimeout(async()=>{
+   if(!me)return;
+   try{await refreshAll();await loadRoster();await loadLeaveList()}catch(e){$("status").textContent="Live update received; refresh needed: "+e.message}
+  },350);
+ });
+ staffRealtimeChannel=channel.subscribe(status=>{if(status==="SUBSCRIBED")$("status").textContent="Live sync connected.";else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT")$("status").textContent="Live sync reconnecting…";});
+}
 $("loginForm").onsubmit=async e=>{e.preventDefault();$("loginBtn").disabled=true;$("loginError").textContent="";try{const {data,error}=await db.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error)throw error;await initialize(data.user)}catch(e){$("loginError").textContent=e.message}finally{$("loginBtn").disabled=false}};
-async function initialize(user){me=user;const p=await db.from("users").select("*").eq("user_id",user.id).maybeSingle();if(p.error)throw p.error;if(!p.data?.active)throw Error("Your RMS account is inactive.");profile=p.data;const person=await db.from("personnel").select("id,active").eq("auth_user_id",user.id).maybeSingle();if(person.error)throw person.error;if(!person.data?.active)throw Error("Your personnel account is inactive.");personnelId=person.data.id;$("loginView").classList.add("hidden");$("appView").classList.remove("hidden");$("userLabel").textContent=(profile.first_name||"")+" "+(profile.last_name||"")+" · "+profile.app_role.toUpperCase();$("eventAdmin").classList.toggle("hidden",profile.app_role!=="admin");$("shiftEventAdmin").classList.toggle("hidden",!["admin","officer"].includes(profile.app_role));$("eventAdmin").classList.toggle("hidden",profile.app_role!=="admin");cursor=new Date(selected+"T12:00:00");await refreshAll();await initStaffingTools()}
-$("logoutBtn").onclick=async()=>{await db.auth.signOut({scope:"local"});location.reload()};
+async function initialize(user){me=user;const p=await db.from("users").select("*").eq("user_id",user.id).maybeSingle();if(p.error)throw p.error;if(!p.data?.active)throw Error("Your RMS account is inactive.");profile=p.data;const person=await db.from("personnel").select("id,active").eq("auth_user_id",user.id).maybeSingle();if(person.error)throw person.error;if(!person.data?.active)throw Error("Your personnel account is inactive.");personnelId=person.data.id;$("loginView").classList.add("hidden");$("appView").classList.remove("hidden");$("userLabel").textContent=(profile.first_name||"")+" "+(profile.last_name||"")+" · "+profile.app_role.toUpperCase();$("eventAdmin").classList.toggle("hidden",profile.app_role!=="admin");$("shiftEventAdmin").classList.toggle("hidden",!["admin","officer"].includes(profile.app_role));$("eventAdmin").classList.toggle("hidden",profile.app_role!=="admin");cursor=new Date(selected+"T12:00:00");await refreshAll();await initStaffingTools();startStaffRealtime()}
+$("logoutBtn").onclick=async()=>{if(staffRealtimeChannel)await db.removeChannel(staffRealtimeChannel);staffRealtimeChannel=null;await db.auth.signOut({scope:"local"});location.reload()};
 $("prev").onclick=async()=>{cursor=new Date(cursor.getFullYear(),cursor.getMonth()-1,1);await loadMonth()};
 $("next").onclick=async()=>{cursor=new Date(cursor.getFullYear(),cursor.getMonth()+1,1);await loadMonth()};
 $("todayBtn").onclick=async()=>{selected=localDate(new Date());cursor=new Date();await refreshAll()};
