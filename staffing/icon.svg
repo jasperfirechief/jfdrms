@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<defs><linearGradient id="r" x2="0" y2="1"><stop stop-color="#ef2929"/><stop offset="1" stop-color="#8f0909"/></linearGradient><linearGradient id="s" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#bfc5cc"/></linearGradient></defs>
+<rect width="512" height="512" rx="92" fill="#101318"/>
+<path d="M256 28 310 87 391 72 411 153 484 205 451 282 484 359 411 411 391 492 310 477 256 512 202 477 121 492 101 411 28 359 61 282 28 205 101 153 121 72 202 87Z" fill="url(#r)" stroke="url(#s)" stroke-width="16" stroke-linejoin="round"/>
+<path d="M256 62 300 110 366 98 383 164 444 207 416 274 444 341 383 384 366 450 300 438 256 482 212 438 146 450 129 384 68 341 96 274 68 207 129 164 146 98 212 110Z" fill="none" stroke="#650808" stroke-width="7"/>
+<rect x="126" y="126" width="260" height="252" rx="24" fill="#fff" stroke="#151515" stroke-width="13"/>
+<path d="M126 150a24 24 0 0 1 24-24h212a24 24 0 0 1 24 24v53H126Z" fill="#17191d"/>
+<path d="M185 108v54M327 108v54" stroke="#fff" stroke-width="20" stroke-linecap="round"/>
+<g fill="#d7dce2" stroke="#72777e" stroke-width="5"><rect x="153" y="224" width="47" height="43" rx="5"/><rect x="232" y="224" width="47" height="43" rx="5"/><rect x="311" y="224" width="47" height="43" rx="5"/><rect x="153" y="287" width="47" height="43" rx="5"/><rect x="232" y="287" width="47" height="43" rx="5"/><rect x="311" y="287" width="47" height="43" rx="5"/></g>
+<circle cx="334" cy="308" r="19" fill="none" stroke="#c71920" stroke-width="8"/>
+<path d="M100 366h312v76H100z" fill="#111" stroke="#fff" stroke-width="8" rx="12"/>
+<text x="256" y="420" text-anchor="middle" font-family="Arial,sans-serif" font-size="46" font-weight="900" fill="#fff" letter-spacing="3">JFD</text>
+<text x="256" y="466" text-anchor="middle" font-family="Arial,sans-serif" font-size="23" font-weight="900" fill="#fff" letter-spacing="3">STAFFING</text>
+</svg>
