@@ -602,7 +602,27 @@ function jfdStartSessionGuard(user){
     }
   },10000);
 }
-async function start(u){if(starting)return;starting=true;me=u;try{let p=null,lastError=null;for(let attempt=0;attempt<3;attempt++){const s=await db.auth.getSession();if(!s.data?.session)throw new Error("Authentication session was not established. Please try signing in again.");const q=await db.from("users").select("*").eq("user_id",u.id).maybeSingle();if(q.data){p=q.data;break}lastError=q.error;if(attempt<2)await new Promise(r=>setTimeout(r,400))}if(!p)throw new Error("Profile load failed: "+(lastError?.message||"No matching RMS user profile was returned."));if(!p.active)throw new Error("Your account is not active.");const personnelCheck=await db.from("personnel").select("id,active").eq("auth_user_id",u.id).maybeSingle();if(personnelCheck.error)throw new Error("Unable to verify active personnel status: "+personnelCheck.error.message);if(!personnelCheck.data||personnelCheck.data.active!==true)throw new Error("Your department personnel account is inactive. Contact an administrator.");profile=p;jfdStartSessionGuard(u);$("login").classList.add("hiddenx");$("app").classList.remove("hiddenx");$("userLabel").textContent=(profile.first_name||"")+" "+(profile.last_name||"")+" · "+String(profile.app_role||"").toUpperCase();$("appError").classList.add("hiddenx");tab(profile.app_role==="clerk"?"reports":"home");try{await refresh();if(profile.app_role!=="clerk")await renderStaffCalendar()}catch(err){console.error("RMS data startup error",err);$("appError").textContent="Signed in successfully, but some department data could not load: "+(err?.message||"Unknown error");$("appError").classList.remove("hiddenx")}}catch(err){console.error("RMS startup error",err);me=null;profile=null;$("app").classList.add("hiddenx");$("login").classList.remove("hiddenx");$("loginError").textContent=err?.message||"Unable to finish sign-in. Please try again."}finally{starting=false}}
+let jfdRealtimeChannel=null,jfdRealtimeRefreshTimer=null;
+function startJfdRealtime(){
+  if(jfdRealtimeChannel){db.removeChannel(jfdRealtimeChannel);jfdRealtimeChannel=null}
+  const tables=["daily_staffing","daily_app_assignments","daily_personnel_assignments","daily_staffing_events","shift_swap_requests","shift_swap_history","staffing_calendar_events","staffing_special_events","staffing_special_event_signups"];
+  let channel=db.channel("jfd-rms-staffing-live-"+me.id);
+  for(const table of tables)channel=channel.on("postgres_changes",{event:"*",schema:"public",table},()=>{
+    clearTimeout(jfdRealtimeRefreshTimer);
+    jfdRealtimeRefreshTimer=setTimeout(async()=>{
+      if(!me||!profile)return;
+      try{
+        if(typeof renderStaffCalendar==="function")await renderStaffCalendar();
+        if(typeof loadStaffing==="function"&&typeof canStaff==="function"&&canStaff())await loadStaffing();
+      }catch(error){console.warn("RMS live staffing refresh failed",error)}
+    },350);
+  });
+  jfdRealtimeChannel=channel.subscribe(status=>{
+    if(status==="SUBSCRIBED")console.info("RMS staffing live sync connected");
+    else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT")console.warn("RMS staffing live sync reconnecting",status);
+  });
+}
+async function start(u){if(starting)return;starting=true;me=u;try{let p=null,lastError=null;for(let attempt=0;attempt<3;attempt++){const s=await db.auth.getSession();if(!s.data?.session)throw new Error("Authentication session was not established. Please try signing in again.");const q=await db.from("users").select("*").eq("user_id",u.id).maybeSingle();if(q.data){p=q.data;break}lastError=q.error;if(attempt<2)await new Promise(r=>setTimeout(r,400))}if(!p)throw new Error("Profile load failed: "+(lastError?.message||"No matching RMS user profile was returned."));if(!p.active)throw new Error("Your account is not active.");const personnelCheck=await db.from("personnel").select("id,active").eq("auth_user_id",u.id).maybeSingle();if(personnelCheck.error)throw new Error("Unable to verify active personnel status: "+personnelCheck.error.message);if(!personnelCheck.data||personnelCheck.data.active!==true)throw new Error("Your department personnel account is inactive. Contact an administrator.");profile=p;jfdStartSessionGuard(u);startJfdRealtime();$("login").classList.add("hiddenx");$("app").classList.remove("hiddenx");$("userLabel").textContent=(profile.first_name||"")+" "+(profile.last_name||"")+" · "+String(profile.app_role||"").toUpperCase();$("appError").classList.add("hiddenx");tab(profile.app_role==="clerk"?"reports":"home");try{await refresh();if(profile.app_role!=="clerk")await renderStaffCalendar()}catch(err){console.error("RMS data startup error",err);$("appError").textContent="Signed in successfully, but some department data could not load: "+(err?.message||"Unknown error");$("appError").classList.remove("hiddenx")}}catch(err){console.error("RMS startup error",err);me=null;profile=null;$("app").classList.add("hiddenx");$("login").classList.remove("hiddenx");$("loginError").textContent=err?.message||"Unable to finish sign-in. Please try again."}finally{starting=false}}
 window.__rmsStartImpl=start;
 window.rmsLogout=async function(){
   jfdStopSessionGuard(true);
