@@ -18,7 +18,7 @@ async function authenticate(req){
   return user;
 }
 const validDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||""));
-function complete(rows){return Array.isArray(rows)&&rows.length>0&&rows.every(x=>(x.daily_personnel_assignments||[]).some(p=>String(p.assignment_role||"").toLowerCase()==="driver"));}
+function complete(rows){return Array.isArray(rows)&&rows.length>0&&rows.every(x=>(x.daily_personnel_assignments||[]).some(p=>p.personnel?.role!=="clerk"&&String(p.assignment_role||"").toLowerCase()==="driver"));}
 export default async function handler(req,res){
   try{
     if(req.method!=="GET")return res.status(405).json({error:"Method not allowed."});
@@ -32,12 +32,12 @@ export default async function handler(req,res){
       const ids=rows.map(x=>x.staffing_id).filter(Boolean);
       if(!ids.length)return res.status(200).json({rows:[]});
       const [assignments,events]=await Promise.all([
-        supa("daily_app_assignments?select=staffing_id,assignment_id,daily_personnel_assignments(assignment_role)&staffing_id=in.("+ids.join(",")+")"),
-        supa("daily_staffing_events?select=staffing_id,event_type&staffing_id=in.("+ids.join(",")+")")
+        supa("daily_app_assignments?select=staffing_id,assignment_id,daily_personnel_assignments(assignment_role,personnel(role))&staffing_id=in.("+ids.join(",")+")"),
+        supa("daily_staffing_events?select=staffing_id,event_type,person:personnel!daily_staffing_events_personnel_id_fkey(role),replacement:personnel!daily_staffing_events_replacement_personnel_id_fkey(role)&staffing_id=in.("+ids.join(",")+")")
       ]);
       return res.status(200).json({rows:rows.map(row=>{
         const crew=(assignments||[]).filter(x=>Number(x.staffing_id)===Number(row.staffing_id));
-        return {...row,complete:complete(crew),event_count:(events||[]).filter(x=>Number(x.staffing_id)===Number(row.staffing_id)).length};
+        return {...row,complete:complete(crew),event_count:(events||[]).filter(x=>Number(x.staffing_id)===Number(row.staffing_id)&&x.person?.role!=="clerk"&&x.replacement?.role!=="clerk").length};
       })});
     }
     if(action==="detail"){
