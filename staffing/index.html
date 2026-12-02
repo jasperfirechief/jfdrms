@@ -112,7 +112,7 @@ async function initStaffingTools(){
   await refreshAll();
   await loadRoster();
  };
- $("rosterShift").onchange=async()=>{await loadRoster()};
+ $("rosterShift").onchange=async()=>{await loadRoster();await loadDetails()};
  await loadRoster();
 }
 async function refreshAll(){await loadMonth();await loadDetails()}
@@ -146,7 +146,7 @@ async function initialize(user){me=user;const p=await db.from("users").select("*
 $("logoutBtn").onclick=async()=>{if(staffRealtimeChannel)await db.removeChannel(staffRealtimeChannel);staffRealtimeChannel=null;await db.auth.signOut({scope:"local"});location.reload()};
 $("prev").onclick=async()=>{cursor=new Date(cursor.getFullYear(),cursor.getMonth()-1,1);await loadMonth()};
 $("next").onclick=async()=>{cursor=new Date(cursor.getFullYear(),cursor.getMonth()+1,1);await loadMonth()};
-$("todayBtn").onclick=async()=>{selected=localDate(new Date());cursor=new Date();await refreshAll()};
+$("todayBtn").onclick=async()=>{selected=localDate(new Date());cursor=new Date();$("rosterDate").value=selected;$("rosterShift").value=shiftFor(selected);await refreshAll();await loadRoster()};
 (async()=>{const {data}=await db.auth.getSession();if(data.session?.user){try{await initialize(data.session.user)}catch(e){await db.auth.signOut({scope:"local"});$("loginError").textContent=e.message}}})();
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
 </script>
