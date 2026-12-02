@@ -246,7 +246,7 @@ async function makeChecksPdf(date, rows, apparatusRows=[], personnelRows=[], ite
   const itemById=new Map((itemRows||[]).map(x=>[String(x.item_id),x]));
   const unique=new Map();
   for(const row of rows||[]){
-    const key=row.check_id?String(row.check_id):[row.apparatus_id,row.check_date,row.check_time].join("|");
+    const key=[row.apparatus_id,row.check_date,row.check_time,JSON.stringify(row.checklist||{}),String(row.notes||"")].join("|");
     if(!unique.has(key))unique.set(key,row);
   }
   const checks=[...unique.values()];
