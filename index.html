@@ -1495,6 +1495,15 @@ async function adminAddSpecialEventPerson(id){const p=$("specialPerson_"+id)?.va
 async function removeSpecialEventPerson(id,pid){if(!confirm("Remove this person from the event?"))return;try{await specialEventRequest("remove",{event_id:id,personnel_id:pid});await renderStaffCalendar();await renderStaffingCalendarDetails($("staffDate").value||today(),$("staffShift").value||"A")}catch(e){alert(e.message)}}
 
 function staffingAssignmentsComplete(rows){return Array.isArray(rows)&&rows.length>0&&rows.every(x=>(x.daily_personnel_assignments||[]).some(p=>String(p.assignment_role||"").toLowerCase()==="driver"));}
+async function clerkStaffingRequest(params){
+  const session=(await db.auth.getSession()).data?.session;
+  if(!session)throw new Error("Please sign in again.");
+  const query=Object.entries(params||{}).map(([k,v])=>encodeURIComponent(k)+"="+encodeURIComponent(v)).join("&");
+  const response=await fetch("/api/clerk-staffing?"+query,{headers:{Authorization:"Bearer "+session.access_token}});
+  const body=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(body.error||"Unable to load the staffing calendar.");
+  return body;
+}
 async function renderStaffCalendar(){
   const grid=$("staffCalendarGrid"),heading=$("staffCalendarMonth");if(!grid||!heading)return;
   const date=$("staffDate")?.value||today(),parts=staffDateParts(date);
@@ -1502,7 +1511,10 @@ async function renderStaffCalendar(){
   const y=staffCalendarCursor.getFullYear(),m=staffCalendarCursor.getMonth(),first=new Date(y,m,1),days=new Date(y,m+1,0).getDate(),start=first.getDay(),shift=$("staffShift")?.value||"A";
   heading.textContent=first.toLocaleDateString("en-US",{month:"long",year:"numeric"});
   const token=++staffCalendarRequest,from=staffDateKey(y,m+1,1),to=staffDateKey(y,m+1,days);
-  const q=db?await db.from("daily_staffing").select("staffing_id,staffing_date,shift").gte("staffing_date",from).lte("staffing_date",to):{data:[],error:null};
+  const clerkMode=profile?.app_role==="clerk";
+  let clerkRows=[];
+  if(clerkMode){try{clerkRows=(await clerkStaffingRequest({action:"month",from,to})).rows||[]}catch(error){grid.innerHTML='<div class="col-span-7 text-sm text-amber-700 p-2">'+esc(error.message||String(error))+'</div>';return}}
+  const q=clerkMode?{data:clerkRows,error:null}:(db?await db.from("daily_staffing").select("staffing_id,staffing_date,shift").gte("staffing_date",from).lte("staffing_date",to):{data:[],error:null});
   if(token!==staffCalendarRequest)return;
   let eventMap={};try{const eb=await getSpecialEvents(from,to);for(const e of eb.events||[])(eventMap[e.event_date]??=[]).push(e)}catch(err){console.warn("Special event calendar fetch failed",err)}
   let shiftEventMap={};try{const se=await getShiftCalendarEvents(from,to);for(const e of se||[])(shiftEventMap[e.event_date]??=[]).push(e)}catch(err){console.warn("Scheduled shift event calendar fetch failed",err)}
@@ -1510,18 +1522,20 @@ async function renderStaffCalendar(){
   const staffingRows=q.data||[];
   const staffingIds=staffingRows.map(x=>x.staffing_id).filter(Boolean);
   let assignedRows=[];
-  if(staffingIds.length){
+  if(clerkMode){assignedRows=staffingRows.map(x=>({staffing_id:x.staffing_id,daily_personnel_assignments:[]}));}
+  else if(staffingIds.length){
     const ar=await db.from("daily_app_assignments").select("staffing_id,assignment_id,daily_personnel_assignments(assignment_role)").in("staffing_id",staffingIds);
     if(ar.error){grid.innerHTML='<div class="col-span-7 text-sm text-amber-700 p-2">Could not verify assigned personnel: '+esc(ar.error.message)+'</div>';return;}
     assignedRows=ar.data||[];
   }
   const assignmentsByStaffing=new Map();
   assignedRows.forEach(x=>{const id=Number(x.staffing_id);if(!assignmentsByStaffing.has(id))assignmentsByStaffing.set(id,[]);assignmentsByStaffing.get(id).push(x)});
-  const completeRows=staffingRows.filter(x=>staffingAssignmentsComplete(assignmentsByStaffing.get(Number(x.staffing_id))||[]));
+  const completeRows=clerkMode?staffingRows.filter(x=>x.complete):staffingRows.filter(x=>staffingAssignmentsComplete(assignmentsByStaffing.get(Number(x.staffing_id))||[]));
   staffCalendarRecords=new Set(completeRows.map(x=>String(x.staffing_date).slice(0,10)));
   const completeIds=completeRows.map(x=>x.staffing_id).filter(Boolean);
   const eventCounts=new Map();
-  if(completeIds.length){
+  if(clerkMode){staffingRows.forEach(x=>eventCounts.set(Number(x.staffing_id),Number(x.event_count)||0));}
+  else if(completeIds.length){
     const ev=await db.from("daily_staffing_events").select("staffing_id,event_type").in("staffing_id",completeIds);
     if(!ev.error)(ev.data||[]).forEach(x=>eventCounts.set(Number(x.staffing_id),(eventCounts.get(Number(x.staffing_id))||0)+1));
   }
@@ -1623,6 +1637,34 @@ async function renderStaffingCalendarDetails(date,shift){
   const adminCanPost=profile?.app_role==="admin";const adminPanel=$("specialEventAdminPanel");if(adminPanel)adminPanel.classList.toggle("hiddenx",!adminCanPost);if(adminCanPost&&$("specialDate")&&!$("specialDate").value)$("specialDate").value=date;
   let specialHtml="",shiftEventHtml="";try{specialHtml=await renderSpecialEventsForDate(date)}catch(e){console.warn(e)}try{shiftEventHtml=await renderShiftCalendarEventsForDate(date)}catch(e){console.warn(e)}
   out.innerHTML='<p class="text-sm text-slate-500">Loading staffing for '+esc(date)+' · '+esc(shift)+' Shift…</p>';
+  if(profile?.app_role==="clerk"){
+    try{
+      const data=await clerkStaffingRequest({action:"detail",date,shift});
+      if(!data.staffing){out.innerHTML='<p class="text-sm text-slate-500">No regular shift staffing has been saved for this date and shift.</p>'+specialHtml+shiftEventHtml;return}
+      const sections=(data.stations||[]).map(st=>{
+        const assigned=(data.assignments||[]).filter(x=>Number(x.station_id)===Number(st.station_id));
+        if(!assigned.length)return "";
+        return '<div class="mb-3 rounded-lg border p-3"><h4 class="font-bold">'+esc(st.station_name)+'</h4>'+assigned.map(x=>{
+          const ap=(data.apparatus||[]).find(z=>Number(z.apparatus_id)===Number(x.apparatus_id));
+          const crew=(x.daily_personnel_assignments||[]).map(p=>{
+            const name=esc((p.personnel?.first_name||"")+" "+(p.personnel?.last_name||""));
+            const start=String(p.scheduled_start_time||"").slice(0,5),end=String(p.scheduled_end_time||"").slice(0,5);
+            return name+" · "+esc(p.assignment_role||"Firefighter")+(start&&end?" · "+esc(start)+"–"+esc(end):"");
+          }).join(", ");
+          return '<div class="text-sm mt-2"><b>'+esc(ap?.unit_number||"Apparatus")+'</b>'+(crew?' — '+crew:' — No crew assigned')+'</div>';
+        }).join("")+'</div>';
+      }).join("");
+      const eventHtml=(data.events||[]).map(x=>{
+        const person=x.person||{},replacement=x.replacement||{},st=(data.stations||[]).find(z=>Number(z.station_id)===Number(x.station_id)),ap=(data.apparatus||[]).find(z=>Number(z.apparatus_id)===Number(x.apparatus_id));
+        const type=x.event_type==="swap"?"Personnel swap":String(x.leave_type||"Leave").replace("_"," ");
+        const dateInfo=x.event_type==="swap"?"Effective "+(x.effective_date||"Not set"):"Leave "+(x.leave_start_date||"Not set")+(x.leave_end_date?" through "+x.leave_end_date:" (ongoing)");
+        return '<div class="rounded-lg border p-3 mb-2"><div class="font-semibold">'+esc(type)+'</div><div class="text-sm mt-1">'+esc((person.first_name||"")+" "+(person.last_name||""))+(replacement.first_name?' → '+esc(replacement.first_name+" "+(replacement.last_name||"")):"")+'</div><div class="text-xs text-slate-500 mt-1">'+esc([dateInfo,st?.station_name,ap?.unit_number].filter(Boolean).join(" · "))+'</div>'+(x.notes?'<p class="text-sm mt-2">'+esc(x.notes)+'</p>':"")+'</div>';
+      }).join("");
+      const signoff=data.staffing.completed_at?'<p class="text-xs text-green-700 mt-2">Daily staffing completed by '+esc(data.staffing.completed_by_name||"Officer/Admin")+' · '+esc(new Date(data.staffing.completed_at).toLocaleString())+'</p>':'<p class="text-xs text-amber-700 mt-2">Daily staffing has not been signed off.</p>';
+      out.innerHTML='<h3 class="font-black text-lg mb-3">'+esc(date)+' · '+esc(shift)+' Shift Staffing</h3>'+signoff+(sections||'<p class="text-sm text-slate-500">No apparatus assignments recorded.</p>')+(eventHtml?'<h4 class="font-bold mt-4 mb-2">Personnel Changes</h4>'+eventHtml:"")+specialHtml+shiftEventHtml;
+    }catch(error){out.innerHTML='<p class="text-sm text-red-700">Could not load staffing details: '+esc(error.message||String(error))+'</p>'+specialHtml+shiftEventHtml}
+    return;
+  }
   try{
     const s=await db.from("daily_staffing").select("staffing_id").eq("staffing_date",date).eq("shift",shift).maybeSingle();
     if(s.error)throw s.error;
