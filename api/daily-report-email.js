@@ -260,7 +260,7 @@ async function makeChecksPdf(date, rows, apparatusRows=[], personnelRows=[], ite
       const status=String(entry.status||entry.value||"").toLowerCase();
       return {...entry,item_text:entry.item_text||entry.label||item.item_text||"Checklist item",category:entry.category||item.category||"",status,notes:entry.notes||raw[String(entry.item_id||entry.id||"")+"_notes"]||""};
     });
-    const attention=details.filter(x=>x.status.includes("attention")||x.status.includes("issue"));
+    const attention=details.filter(x=>(x.status.includes("attention")||x.status.includes("issue"))&&!x.status.includes("resolved")&&!x.status.includes("fixed"));
     const resolved=details.filter(x=>x.status.includes("resolved")||x.status.includes("fixed"));
     const result=attention.length?"Items need attention":resolved.length?"Issues found and resolved":"All items checked OK";
     const issueLines=list=>list.map(x=>[x.category,x.item_text].filter(Boolean).join(" — ")+(x.notes?" · Notes: "+x.notes:"")).join("; ");

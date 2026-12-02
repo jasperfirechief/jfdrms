@@ -865,7 +865,7 @@ async function makeArchivePdf(kind,data){
   const raw=x.checklist||{};
   const entries=Array.isArray(raw)?raw:Object.entries(raw).filter(([key])=>/^\d+$/.test(key)).map(([item_id,status])=>({item_id,status,notes:raw[item_id+"_notes"]||""}));
   const details=entries.map(entry=>{const item=catalog.get(String(entry.item_id||entry.id||""))||{};return {...entry,item_text:entry.item_text||entry.label||item.item_text||"Checklist item",category:entry.category||item.category||"",status:String(entry.status||entry.value||"").toLowerCase(),notes:entry.notes||raw[String(entry.item_id||entry.id||"")+"_notes"]||""};});
-  const attention=details.filter(item=>item.status.includes("attention")||item.status.includes("issue"));
+  const attention=details.filter(item=>(item.status.includes("attention")||item.status.includes("issue"))&&!item.status.includes("resolved")&&!item.status.includes("fixed"));
   const resolved=details.filter(item=>item.status.includes("resolved")||item.status.includes("fixed"));
   kv("Apparatus",x.apparatus_name||"Apparatus");kv("Performed By",x.inspector_name||"Name not recorded");
   kv("Check date",date(x.check_date));kv("Check time",time(x.check_time));
