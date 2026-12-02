@@ -2,6 +2,7 @@ import { makePdf } from "./report-pdf.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { handleSpecialEvents } from "../lib/special-events.js";
 import { handleShiftCalendarEvents } from "../lib/shift-calendar-events.js";
+import { handleClerkStaffing } from "../lib/clerk-staffing.js";
 
 const SUPABASE_URL = "https://audgtwcctdoiptuekqvn.supabase.co";
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -591,6 +592,7 @@ async function handleManualShiftPackage(req,res,mode="email") {
 export default async function handler(req,res) {
   let emailRunId=null,runShiftStart=null,runShiftEnd=null;
   if(req.method!=="GET"&&req.method!=="POST") return res.status(405).json({error:"Method not allowed"});
+  if(req.method==="GET"&&req.query?.action==="clerk_staffing")return handleClerkStaffing(req,res);
   if(req.method==="GET"&&req.query?.action==="special_events")return handleSpecialEvents(req,res);
   if(req.method==="GET"&&req.query?.action==="shift_calendar_events")return handleShiftCalendarEvents(req,res);
   if(req.method==="POST"&&req.body?.action==="special_events")return handleSpecialEvents(req,res);
