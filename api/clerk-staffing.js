@@ -17,7 +17,7 @@ async function authenticate(req){
   if(!profile?.active||profile.app_role!=="clerk")throw Object.assign(new Error("Clerk access required."),{status:403});
   return user;
 }
-const validDate=v=>/^\d{4}-\\d{2}-\\d{2}$/.test(String(v||""));
+const validDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||""));
 function complete(rows){return Array.isArray(rows)&&rows.length>0&&rows.every(x=>(x.daily_personnel_assignments||[]).some(p=>String(p.assignment_role||"").toLowerCase()==="driver"));}
 export default async function handler(req,res){
   try{
