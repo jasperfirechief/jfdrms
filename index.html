@@ -1691,9 +1691,7 @@ async function openIncidentMap(ctx={}){
     if(!jfdHydrantMap){
       jfdHydrantMap=L.map(canvas,{preferCanvas:true}).setView([33.875,-87.27],12);
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:20,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(jfdHydrantMap);
-      jfdHydrantMap.createPane("hydrants");jfdHydrantMap.getPane("hydrants").style.zIndex=430;
-      jfdHydrantMap.createPane("preplans");jfdHydrantMap.getPane("preplans").style.zIndex=440;
-      jfdHydrantMap.createPane("incident");jfdHydrantMap.getPane("incident").style.zIndex=650;
+      jfdHydrantMap.createPane("incident");jfdHydrantMap.getPane("incident").style.zIndex=590;
       jfdHydrantMap._jfdHydrantLayer=L.layerGroup().addTo(jfdHydrantMap);
       jfdHydrantMap._jfdPreplanLayer=L.layerGroup().addTo(jfdHydrantMap);
       jfdHydrantMap._jfdIncidentLayer=L.layerGroup().addTo(jfdHydrantMap);
@@ -1720,7 +1718,7 @@ async function openIncidentMap(ctx={}){
       const yn=v=>v===true?"Yes":v===false?"No":"Not recorded";
       const row=(label,value)=>'<div style="font-size:12px;margin-top:3px"><b>'+label+':</b> '+safe(value??"Not recorded")+'</div>';
       const popup='<div style="min-width:240px;max-width:310px;max-height:55vh;overflow-y:auto"><b style="font-size:15px">Hydrant '+safe(id)+'</b><div style="font-size:11px;color:#64748b">'+lat.toFixed(6)+', '+lng.toFixed(6)+'</div><hr style="margin:6px 0"><b style="font-size:13px">Latest Inspection</b>'+row("Date",ins?.inspected_at)+row("Condition",ins?.condition)+row("Inspector",ins?.inspector)+row("Accessible",yn(ins?.accessible))+row("Operational",yn(ins?.operational))+row("Leaks",yn(ins?.leaks))+row("Damage",yn(ins?.damage))+row("Deficiencies",ins?.deficiencies)+row("Corrective action",ins?.corrective_action)+row("Follow-up",ins?.follow_up_status)+row("Inspection notes",ins?.notes)+'<hr style="margin:7px 0"><b style="font-size:13px">Latest Flow Test</b>'+row("Date",fl?.tested_at)+row("Tester",fl?.tester)+row("Test hydrant",fl?.test_hydrant_id||fl?.hydrant_id)+row("Flow hydrant",fl?.flow_hydrant_id)+row("Calculated flow",fl?.calculated_flow_gpm!=null?Number(fl.calculated_flow_gpm).toLocaleString()+" GPM":null)+row("Measured flow",fl?.measured_flow_gpm!=null?Number(fl.measured_flow_gpm).toLocaleString()+" GPM":null)+row("Static / residual",fl?(String(fl.static_pressure??"—")+" / "+String(fl.residual_pressure??"—")+" PSI"):null)+row("Pitot pressure",fl?.pitot_pressure!=null?String(fl.pitot_pressure)+" PSI":null)+row("Target residual",fl?.target_residual_pressure!=null?String(fl.target_residual_pressure)+" PSI":null)+row("Test notes",fl?.notes)+'</div>';
-      L.marker([lat,lng],{icon,pane:"hydrants",title:"Hydrant "+id}).bindPopup(popup,{maxWidth:340}).addTo(hl);
+      const marker=L.marker([lat,lng],{icon,pane:"markerPane",interactive:true,bubblingMouseEvents:false,title:"Hydrant "+id}).bindPopup(popup,{maxWidth:340});marker.on("click",()=>marker.openPopup());marker.addTo(hl);
     }
     const pl=jfdHydrantMap._jfdPreplanLayer;pl.clearLayers();
     const plans=await (window.jfdLoadPreplansForMap?window.jfdLoadPreplansForMap():Promise.resolve([]));
@@ -1730,8 +1728,10 @@ async function openIncidentMap(ctx={}){
       const previewRow=(label,value)=>value?'<div style="font-size:12px;margin-top:3px"><b>'+label+':</b> '+safe(value)+'</div>':"";
       const contactSummary=Array.isArray(p.contacts)?p.contacts.map(c=>[c.name,c.role,c.phone].filter(Boolean).join(" · ")).filter(Boolean).join("; "):"";
       const popup='<div style="min-width:220px;max-width:320px;max-height:55vh;overflow-y:auto"><b style="font-size:15px">'+safe(p.property_name||p.title||"Preplan")+'</b>'+previewRow("Address",p.address)+previewRow("Occupancy",p.occupancy_type)+previewRow("Construction",p.construction_type)+previewRow("Floors",p.floors)+previewRow("Building size",p.building_size)+previewRow("Occupancy load",p.occupancy_load)+previewRow("Access points",p.access_points)+previewRow("Key box",p.key_box)+previewRow("Water supply",p.water_supply)+previewRow("Fire protection",p.fire_protection)+previewRow("Hazards",p.hazards)+previewRow("Apparatus positioning",p.apparatus_positioning)+previewRow("Tactical notes",p.tactical_notes)+previewRow("Evacuation notes",p.evacuation_notes)+previewRow("Contacts",contactSummary)+'<button type="button" data-open-preplan style="margin-top:9px;background:#174ea6;color:white;padding:8px 11px;border:0;border-radius:6px;font-weight:bold;width:100%">Open Full Preplan</button></div>';
-      const marker=L.marker([lat,lng],{icon:ppIcon,pane:"preplans",title:"Preplan: "+(p.property_name||p.title||"Preplan")}).bindPopup(popup).addTo(pl);
-      marker.on("popupopen",event=>{const button=event.popup.getElement()?.querySelector("[data-open-preplan]");if(button)button.onclick=()=>window.jfdOpenPreplan(p.id)});
+      const marker=L.marker([lat,lng],{icon:ppIcon,pane:"markerPane",interactive:true,bubblingMouseEvents:false,title:"Preplan: "+(p.property_name||p.title||"Preplan")}).bindPopup(popup);
+      marker.on("click",()=>marker.openPopup());
+      marker.on("popupopen",event=>{const button=event.popup.getElement()?.querySelector("[data-open-preplan]");if(button)button.onclick=event=>{event.preventDefault();event.stopPropagation();if(typeof window.jfdOpenPreplan==="function")window.jfdOpenPreplan(p.id);else alert("Preplan details are still loading. Please try again.");};});
+      marker.addTo(pl);
     }
     const il=jfdHydrantMap._jfdIncidentLayer;il.clearLayers();
     const lat=Number(ctx.lat),lng=Number(ctx.lng),hasCoords=jfdIncidentHasCoordinates(ctx.lat,ctx.lng);
