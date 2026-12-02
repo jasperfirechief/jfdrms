@@ -49,7 +49,7 @@ async function loadMonth(){
  const y=cursor.getFullYear(),m=cursor.getMonth(),first=new Date(y,m,1),days=new Date(y,m+1,0).getDate(),from=localDate(first),to=localDate(new Date(y,m,days));
  $("monthTitle").textContent=first.toLocaleDateString("en-US",{month:"long",year:"numeric"});
  $("calendar").innerHTML='<div class="col-span-7 p-3 text-sm text-slate-500">Loading calendar…</div>';
- const staff=await db.from("daily_staffing").select("staffing_id,staffing_date,shift").gte("staffing_date",from).lte("staffing_date",to);
+ const staff=await db.from("daily_staffing").select("staffing_id,staffing_date,shift,completed_at,completed_by_name").gte("staffing_date",from).lte("staffing_date",to);
  if(staff.error)throw staff.error;
  monthRecords=staff.data||[];
  const byDate=new Map(monthRecords.map(x=>[String(x.staffing_date).slice(0,10),x]));
@@ -57,17 +57,17 @@ async function loadMonth(){
  for(let i=0;i<first.getDay();i++)cells.push('<div class="day rounded-lg bg-slate-50"></div>');
  for(let d=1;d<=days;d++){
   const key=localDate(new Date(y,m,d)),sh=shiftFor(key),s=byDate.get(key);
-  cells.push('<button data-date="'+key+'" class="day relative overflow-hidden text-left border rounded-lg p-2 '+(key===selected?'selected ':'')+(key===localDate(new Date())?'today ':'')+'"><span class="absolute top-0 right-0 w-6 h-6" style="background:'+shiftColor(sh)+';clip-path:polygon(0 0,100% 0,100% 100%)"></span><span class="absolute top-1 right-1 text-white text-[9px] font-black">'+sh+'</span><b class="text-sm">'+d+'</b>'+(isKelley(key)?'<span class="absolute left-0 right-0 top-1/2 h-1.5 bg-yellow-400"></span>':'')+(s?'<span class="block text-[10px] text-blue-800 mt-2 font-bold">Staffing saved</span>':'')+'</button>');
+  cells.push('<button data-date="'+key+'" class="day relative overflow-hidden text-left border rounded-lg p-2 '+(key===selected?'selected ':'')+(key===localDate(new Date())?'today ':'')+'"><span class="absolute top-0 right-0 w-6 h-6" style="background:'+shiftColor(sh)+';clip-path:polygon(0 0,100% 0,100% 100%)"></span><span class="absolute top-1 right-1 text-white text-[9px] font-black">'+sh+'</span><b class="text-sm">'+d+'</b>'+(isKelley(key)?'<span class="absolute left-0 right-0 top-1/2 h-1.5 bg-yellow-400"></span>':'')+(s?(s.completed_at?'<span class="block text-[10px] text-green-700 mt-2 font-bold">Completed ✓</span>':'<span class="block text-[10px] text-blue-800 mt-2 font-bold">Staffing saved</span>'):'')+'</button>');
  }
  $("calendar").innerHTML=cells.join("");
  $("calendar").querySelectorAll("[data-date]").forEach(b=>b.onclick=()=>selectDate(b.dataset.date));
  $("status").textContent="";
 }
-async function selectDate(date){selected=date;await loadMonth();await loadDetails()}
+async function selectDate(date){selected=date;$("rosterDate").value=date;$("rosterShift").value=shiftFor(date);await loadMonth();await loadDetails();await loadRoster()}
 function timeLabel(v){const s=String(v||"").slice(0,5);if(!/^\d\d:\d\d$/.test(s))return s;const [h,m]=s.split(":").map(Number);return (h%12||12)+":"+m.toString().padStart(2,"0")+" "+(h>=12?"PM":"AM")}
 async function loadDetails(){
- const shift=shiftFor(selected);
- const r=await db.from("daily_staffing").select("staffing_id").eq("staffing_date",selected).eq("shift",shift).maybeSingle();
+ const shift=$("rosterDate").value===selected?$("rosterShift").value:shiftFor(selected);
+ const r=await db.from("daily_staffing").select("staffing_id,completed_at,completed_by_name").eq("staffing_date",selected).eq("shift",shift).maybeSingle();
  if(r.error)throw r.error;
  let regular='<p class="text-sm text-slate-500">No regular shift staffing saved for this date.</p>';
  if(r.data){
@@ -75,7 +75,26 @@ async function loadDetails(){
   if(a.error)throw a.error;
   regular='<div class="space-y-2">'+(a.data||[]).map(x=>'<div class="border rounded-lg p-3"><b>'+esc(x.stations?.station_name||"Station")+' · '+esc(x.apparatus?.unit_number||"Apparatus")+'</b><div class="text-sm text-slate-600 mt-1">'+(x.daily_personnel_assignments||[]).filter(p=>jfdCanViewTestAccounts()||!["ff@test.com","officer@test.com"].includes(String(p.personnel?.email||"").toLowerCase())).map(p=>esc((p.personnel?.first_name||"")+" "+(p.personnel?.last_name||""))+" · "+esc(p.assignment_role)+" · "+esc(p.scheduled_start_time&&p.scheduled_end_time?String(p.scheduled_start_time).slice(0,5)+"–"+String(p.scheduled_end_time).slice(0,5):"0700–0700")).join(", ")+'</div></div>').join("")+'</div>';
  }
- $("details").innerHTML='<h2 class="font-black text-lg mb-3">'+selected+' · '+shift+' Shift</h2><h3 class="font-bold mb-2">Daily Staffing</h3>'+regular;
+ let signoff='';
+ if(r.data?.completed_at){
+  signoff='<div class="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800"><b>Daily staffing completed ✓</b><div>Signed by '+esc(r.data.completed_by_name||"Officer/Admin")+' · '+esc(new Date(r.data.completed_at).toLocaleString())+'</div></div>';
+ }else if(r.data&&["admin","officer"].includes(profile.app_role)){
+  signoff='<div class="mt-4"><button id="completeDailyStaffing" class="rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white">Complete Daily Staffing</button><p class="text-xs text-slate-500 mt-1">Sign off after reviewing this date and shift. Any later staffing change will clear the sign-off.</p></div>';
+ }else if(r.data){
+  signoff='<p class="mt-4 text-sm text-amber-700">Daily staffing has not yet been signed off.</p>';
+ }
+ $("details").innerHTML='<h2 class="font-black text-lg mb-3">'+selected+' · '+shift+' Shift</h2><h3 class="font-bold mb-2">Daily Staffing</h3>'+regular+signoff;
+ const completeButton=$("completeDailyStaffing");
+ if(completeButton)completeButton.onclick=async()=>{
+  if(!confirm("Confirm that you reviewed and completed daily staffing for "+selected+" · "+shift+" Shift?"))return;
+  completeButton.disabled=true;completeButton.textContent="Saving sign-off…";
+  try{
+   const fullName=[profile.first_name,profile.last_name].filter(Boolean).join(" ")||me.email||"Officer/Admin";
+   const saved=await db.from("daily_staffing").update({completed_at:new Date().toISOString(),completed_by_user_id:me.id,completed_by_name:fullName}).eq("staffing_id",r.data.staffing_id).select("staffing_id").single();
+   if(saved.error)throw saved.error;
+   await loadMonth();await loadDetails();
+  }catch(e){alert("Could not save sign-off: "+e.message);completeButton.disabled=false;completeButton.textContent="Complete Daily Staffing"}
+ };
 }
 function staffShiftForDate(date){return shiftFor(date)}
 async function getOrCreateStaffing(date,shift){const q=await db.from("daily_staffing").select("staffing_id").eq("staffing_date",date).eq("shift",shift).maybeSingle();if(q.error)return {error:q.error};if(q.data)return {data:q.data};const n=await db.from("daily_staffing").insert({staffing_date:date,shift,managed_by_user_id:me.id}).select("staffing_id").single();return n.error?{error:n.error}:{data:n.data}}
@@ -88,6 +107,7 @@ async function initStaffingTools(){
  $("rosterShift").value=shiftFor(selected);
  $("rosterDate").onchange=async()=>{
   selected=$("rosterDate").value;
+  $("rosterShift").value=shiftFor(selected);
   cursor=new Date(selected+"T12:00:00");
   await refreshAll();
   await loadRoster();
