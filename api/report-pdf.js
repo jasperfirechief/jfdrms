@@ -863,7 +863,7 @@ async function makeArchivePdf(kind,data){
  if(kind==="check"){
   const catalog=new Map((x.checklist_items||[]).map(item=>[String(item.item_id),item]));
   const raw=x.checklist||{};
-  const entries=Array.isArray(raw)?raw:Object.entries(raw).filter(([key])=>/^\\d+$/.test(key)).map(([item_id,status])=>({item_id,status,notes:raw[item_id+"_notes"]||""}));
+  const entries=Array.isArray(raw)?raw:Object.entries(raw).filter(([key])=>/^\d+$/.test(key)).map(([item_id,status])=>({item_id,status,notes:raw[item_id+"_notes"]||""}));
   const details=entries.map(entry=>{const item=catalog.get(String(entry.item_id||entry.id||""))||{};return {...entry,item_text:entry.item_text||entry.label||item.item_text||"Checklist item",category:entry.category||item.category||"",status:String(entry.status||entry.value||"").toLowerCase(),notes:entry.notes||raw[String(entry.item_id||entry.id||"")+"_notes"]||""};});
   const attention=details.filter(item=>item.status.includes("attention")||item.status.includes("issue"));
   const resolved=details.filter(item=>item.status.includes("resolved")||item.status.includes("fixed"));
@@ -886,7 +886,7 @@ async function makeArchivePdf(kind,data){
   kv("Lesson / Course",x.lesson||"");
   kv("Category",x.category||"");
   kv("Time",time(x.start_time)+" - "+time(x.end_time));
-  const clockMinutes=value=>{const match=String(value||"").match(/^(\\d{1,2}):(\\d{2})/);return match?Number(match[1])*60+Number(match[2]):NaN;};
+  const clockMinutes=value=>{const match=String(value||"").match(/^(\d{1,2}):(\d{2})/);return match?Number(match[1])*60+Number(match[2]):NaN;};
   const startMinutes=clockMinutes(x.start_time),endMinutes=clockMinutes(x.end_time);
   kv("Hours",Number.isFinite(startMinutes)&&Number.isFinite(endMinutes)?Math.max(0,(endMinutes-startMinutes)/60).toFixed(2):"0.00");
   kv("Location",x.location||"");

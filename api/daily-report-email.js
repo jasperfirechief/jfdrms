@@ -254,7 +254,7 @@ async function makeChecksPdf(date, rows, apparatusRows=[], personnelRows=[], ite
     const app=(apparatusRows||[]).find(x=>Number(x.apparatus_id)===Number(r.apparatus_id));
     const person=(personnelRows||[]).find(x=>String(x.auth_user_id)===String(r.performed_by));
     const raw=r.checklist||{};
-    const entries=Array.isArray(raw)?raw:Object.entries(raw).filter(([key])=>/^\\d+$/.test(key)).map(([item_id,status])=>({item_id,status,notes:raw[item_id+"_notes"]||raw[item_id+"__notes"]||""}));
+    const entries=Array.isArray(raw)?raw:Object.entries(raw).filter(([key])=>/^\d+$/.test(key)).map(([item_id,status])=>({item_id,status,notes:raw[item_id+"_notes"]||raw[item_id+"__notes"]||""}));
     const details=entries.map(entry=>{
       const item=itemById.get(String(entry.item_id||entry.id||""))||{};
       const status=String(entry.status||entry.value||"").toLowerCase();
@@ -281,7 +281,7 @@ async function makeTrainingPdf(records) {
       const name=a.personnel_name||[a.personnel?.first_name,a.personnel?.last_name].filter(Boolean).join(" ")||"Personnel";
       return name+(a.shift_at_training?" · "+a.shift_at_training+" Shift":"")+" ("+Number(a.hours||0).toFixed(2)+" hrs)";
     }).join(", ");
-    const clockMinutes=value=>{const match=String(value||"").match(/^(\\d{1,2}):(\\d{2})/);return match?Number(match[1])*60+Number(match[2]):NaN;};
+    const clockMinutes=value=>{const match=String(value||"").match(/^(\d{1,2}):(\d{2})/);return match?Number(match[1])*60+Number(match[2]):NaN;};
     const start=clockMinutes(r.start_time),end=clockMinutes(r.end_time);
     const hours=Number.isFinite(start)&&Number.isFinite(end)?Math.max(0,(end-start)/60):0;
     return {
@@ -522,8 +522,8 @@ async function sendReinspectionReminders(now = new Date()) {
 function parsePackageTimestamp(value){
   let raw=String(value||"").trim();if(!raw)return NaN;
   raw=raw.replace(" ","T");
-  if(/[+-]\\d{2}$/.test(raw))raw+=":00";
-  if(!/(?:Z|[+-]\\d{2}:\\d{2})$/i.test(raw))raw+="Z";
+  if(/[+-]\d{2}$/.test(raw))raw+=":00";
+  if(!/(?:Z|[+-]\d{2}:\d{2})$/i.test(raw))raw+="Z";
   return Date.parse(raw);
 }
 function incidentsForShift(rows,startUtc,endUtc){
@@ -787,12 +787,12 @@ export default async function handler(req,res) {
       deliverReport("hydrants","jfdtraining@jaspercity.com","Daily Hydrant Report","Attached is the daily hydrant inspection and flow-test report for " + shiftStart + ". Inspections: " + (hydrantInspections||[]).length + "; flow tests: " + (hydrantFlowTests||[]).length + ".",hydrantPdf,"04 - Hydrant Activity Report.pdf")
     ]);
     // Always deliver the daily shift package to the Fire Chief, even when no incident or standalone reports exist.
-    await sendEmail(attachments,shiftStart,shiftEnd,(incidents||[]).length,reportCount,activitySummary,(training||[]).length);
+    await sendEmail(attachments,shiftStart,shiftEnd,packageIncidents.length,reportCount,activitySummary,(training||[]).length);
     const partialDelivery=Object.values(reportEmailResults).some(x=>!x.sent);
     try {
-      await supa("daily_report_email_runs?run_id=eq."+emailRunId,{method:"PATCH",body:JSON.stringify({status:partialDelivery?"partial":"sent",sent_at:new Date().toISOString(),incident_count:(incidents||[]).length,report_count:reportCount,attachment_count:attachments.length,error_message:partialDelivery?JSON.stringify(reportEmailResults):null})});
+      await supa("daily_report_email_runs?run_id=eq."+emailRunId,{method:"PATCH",body:JSON.stringify({status:partialDelivery?"partial":"sent",sent_at:new Date().toISOString(),incident_count:packageIncidents.length,report_count:reportCount,attachment_count:attachments.length,error_message:partialDelivery?JSON.stringify(reportEmailResults):null})});
     } catch(logError) { console.error("Daily report run-history update failed",logError); }
-    return res.status(200).json({ok:true,shift_start:shiftStart,shift_end:shiftEnd,incidents:(incidents||[]).length,reports:reportCount,training_reports:(training||[]).length,attachments:attachments.length,recipient:"firechief@jaspercity.com",department_report_emails:reportEmailResults,reinspection_reminders:reinspectionReminders,special_event_reminders:specialEventReminders});
+    return res.status(200).json({ok:true,shift_start:shiftStart,shift_end:shiftEnd,incidents:packageIncidents.length,reports:reportCount,training_reports:(training||[]).length,attachments:attachments.length,recipient:"firechief@jaspercity.com",department_report_emails:reportEmailResults,reinspection_reminders:reinspectionReminders,special_event_reminders:specialEventReminders});
   } catch(e) {
     console.error("Daily report email error",e);
     if(emailRunId!==null)try {
