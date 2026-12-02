@@ -82,7 +82,7 @@ async function requirePdfAccess(req,body){
     const rows=await safeResponse.json(),incident=(rows||[]).find(x=>String(x.cad)===cad);
     if(!incident)throw new Error("Incident report not found or access denied.");
     const requested=new Set((Array.isArray(body.reports)?body.reports:[]).map(x=>String(x?.report_id||"")).filter(Boolean));
-    const trusted=(incident.reports||[]).filter(x=>requested.size===0||requested.has(String(x?.report_id||"")));
+    const trusted=(incident.reports||[]).filter(x=>requested.size===0||requested.has(String(x?.report_id||""))).filter(x=>!String(x?.report_type||"").startsWith("pcr_")&&!x?.data?.isPatientCareReport&&x?.status!=="draft");
     if(!trusted.length)throw new Error("No authorized incident reports were selected.");
     return {user,incident,reports:trusted};
     }
