@@ -708,10 +708,10 @@ function syncInspectorField(){const clerk=$("pfRole")?.value==="clerk",label=$("
 async function savePersonnel(){
   const data={first_name:$("pfFirst").value.trim(),last_name:$("pfLast").value.trim(),email:$("pfEmail").value.trim(),role:$("pfRole").value,shift:$("pfShift").value,is_inspector:$("pfRole").value!=="clerk"&&$("pfInspector").checked,active:true};
   const password=$("pfPassword").value||"";
-  if(!data.first_name||!data.last_name||!data.email)return alert("First name, last name, and email are required.");
-  if(!id&&!password)return alert("Enter a temporary password for this new member. It must be at least 8 characters.");
-  if(password.length>0&&password.length<8)return alert("Passwords must be at least 8 characters.");
   const id=Number($("pfId").value||0);
+  if(!data.first_name||!data.last_name||!data.email)return alert("First name, last name, and email are required.");
+  if(!id&&!password)return alert("Enter a password for this new member. It must be at least 8 characters.");
+  if(password.length>0&&password.length<8)return alert("Passwords must be at least 8 characters.");
   let prior=null;
   if(id){const priorResult=await db.from("personnel").select("role,auth_user_id").eq("id",id).maybeSingle();if(priorResult.error)return alert("Unable to verify the existing personnel role: "+priorResult.error.message);prior=priorResult.data;}
   let r;
