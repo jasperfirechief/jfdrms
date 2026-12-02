@@ -328,10 +328,13 @@
         $("trainingDailyLocation").value=dailyRecord.location||"Station 1";$("trainingDailyCategory").value=dailyRecord.category||"Company Training (Fire)";$("trainingDailyDetails").value=dailyRecord.description||$("trainingDailyDetails").value;$("trainingDailyOfficer").value=dailyRecord.instructor||signedName();
         const attended=(dailyRecord.training_attendees||[]).map(x=>Number(x.personnel_id));
         $("trainingDailyPeople").innerHTML=personnelChecks("trainingDailyPeopleChecks",staffed.people,attended);
-        $("trainingDailyStatus").textContent=dailyRecord.signed_at?"Signed · "+(dailyRecord.signed_by_name||"Officer"): "Draft saved";
+        $("trainingDailyStatus").textContent=dailyRecord.signed_at?"Completed for this shift · "+(dailyRecord.signed_by_name||"Officer"): "Draft saved";
       } else {$("trainingDailyNotes").value="";$("trainingDailyStatus").textContent="Not submitted";}
-      const locked=!!dailyRecord?.signed_at&&profile?.app_role!=="admin";
+      const locked=!!dailyRecord?.signed_at;
       $("trainingDailySave").disabled=!isManager()||locked;$("trainingDailySign").disabled=!isManager()||locked;
+      const signButton=$("trainingDailySign");
+      if(locked){signButton.textContent="Training Submitted · Complete";signButton.classList.remove("bg-red-600");signButton.classList.add("bg-emerald-600");}
+      else{signButton.textContent="Sign Off · Training Conducted";signButton.classList.remove("bg-emerald-600");signButton.classList.add("bg-red-600");}
     } catch(e){console.error(e);$("trainingDailyPeople").textContent="Unable to load training details: "+(e.message||e);}
   }
   function updateDailyHours(){const h=durationHours($("trainingDailyStart")?.value,$("trainingDailyEnd")?.value);if($("trainingDailyHours"))$("trainingDailyHours").value=h.toFixed(2);}
@@ -367,7 +370,7 @@
   }
   async function saveDaily(sign) {
     try {
-      if(dailyRecord?.signed_at&&profile?.app_role!=="admin")throw new Error("This report has already been signed and is locked.");
+      if(dailyRecord?.signed_at)throw new Error("Daily training has already been submitted for this date and shift. It will unlock for the next shift.");
       const date=$("trainingDailyDate").value,shift=shiftForDate(date),schedule=await getSchedule(date,shift),staffed=await getStaffed(date,shift);
       const payload={...(dailyRecord||{}),record_type:"daily",training_date:date,shift,staffing_id:staffed.staffingId,schedule_id:schedule?.id||dailyRecord?.schedule_id||null,subject:$("trainingDailySubject").value.trim(),lesson:$("trainingDailyLesson").value||null,category:$("trainingDailyCategory").value||"Company Training (Fire)",start_time:$("trainingDailyStart").value,end_time:$("trainingDailyEnd").value,location:$("trainingDailyLocation").value||null,instructor:$("trainingDailyOfficer").value.trim()||signedName(),description:$("trainingDailyDetails").value||null,notes:$("trainingDailyNotes").value||null};
       delete payload.training_attendees;delete payload.id;

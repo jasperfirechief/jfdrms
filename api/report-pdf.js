@@ -860,6 +860,24 @@ async function makeArchivePdf(kind,data){
  const W=612,H=792,m=42,usable=W-2*m;let page,y;const F={reg,bold};const newPage=()=>{page=pdf.addPage([W,H]);y=H-m};const wrap=(s,size=9,lh=13,b=false)=>{const font=b?F.bold:F.reg;let line="";for(const word of String(s??"").split(/\s+/)){const n=line?line+" "+word:word;if(font.widthOfTextAtSize(n,size)>usable&&line){safeDrawText(page,line,{x:m,y,font,size});y-=lh;line=word}else line=n}if(line){safeDrawText(page,line,{x:m,y,font,size});y-=lh}};const top=title=>{newPage();safeDrawText(page,"JASPER FIRE DEPARTMENT",{x:m,y,font:F.bold,size:16,color:rgb(.12,.16,.22)});y-=20;safeDrawText(page,title,{x:m,y,font:F.bold,size:11,color:rgb(.65,.02,.02)});y-=24};const section=title=>{if(y<80)newPage();safeDrawText(page,title,{x:m,y,font:F.bold,size:11});y-=17};const kv=(k,v)=>{if(y<55)newPage();safeDrawText(page,k+":",{x:m,y,font:F.bold,size:8});wrap(v||"—",8,10);};
  top(kind==="staffing"?"DAILY STAFFING REPORT":kind==="check"?"APPARATUS CHECK REPORT":kind==="inspection"?"FIRE INSPECTION REPORT":kind==="training"?"TRAINING REPORT":"INCIDENT REPORT");
  const x=data||{};
+ if(kind==="check"){
+  const catalog=new Map((x.checklist_items||[]).map(item=>[String(item.item_id),item]));
+  const raw=x.checklist||{};
+  const entries=Array.isArray(raw)?raw:Object.entries(raw).filter(([key])=>/^\\d+$/.test(key)).map(([item_id,status])=>({item_id,status,notes:raw[item_id+"_notes"]||""}));
+  const details=entries.map(entry=>{const item=catalog.get(String(entry.item_id||entry.id||""))||{};return {...entry,item_text:entry.item_text||entry.label||item.item_text||"Checklist item",category:entry.category||item.category||"",status:String(entry.status||entry.value||"").toLowerCase(),notes:entry.notes||raw[String(entry.item_id||entry.id||"")+"_notes"]||""};});
+  const attention=details.filter(item=>item.status.includes("attention")||item.status.includes("issue"));
+  const resolved=details.filter(item=>item.status.includes("resolved")||item.status.includes("fixed"));
+  kv("Apparatus",x.apparatus_name||"Apparatus");kv("Performed By",x.inspector_name||"Name not recorded");
+  kv("Check date",date(x.check_date));kv("Check time",time(x.check_time));
+  kv("Result",attention.length?"Items need attention":resolved.length?"Issues found and resolved":"All items checked OK");
+  const issueText=list=>list.map(item=>[item.category,item.item_text].filter(Boolean).join(" — ")+(item.notes?" · Notes: "+item.notes:"")).join("; ");
+  if(attention.length){section("ITEMS NEEDING ATTENTION");wrap(issueText(attention),8,11);}
+  if(resolved.length){section("ISSUES FOUND AND RESOLVED");wrap(issueText(resolved),8,11);}
+  if(!attention.length&&!resolved.length&&Number(x.problem_count||0)>0)kv("Details","Flagged checklist items could not be resolved to their checklist descriptions.");
+  if(x.notes)kv("Additional notes",x.notes);
+  safeDrawText(page,"JFD RMS • Apparatus Check Report",{x:m,y:30,font:F.reg,size:7,color:rgb(.4,.4,.4)});
+  return pdf.save({objectsPerTick:Infinity});
+ }
  if(kind==="training"){
   kv("Training date",date(x.training_date));
   kv("Record type",x.record_type==="daily"?"Scheduled Daily Training":"Additional Training Event");
@@ -868,6 +886,9 @@ async function makeArchivePdf(kind,data){
   kv("Lesson / Course",x.lesson||"");
   kv("Category",x.category||"");
   kv("Time",time(x.start_time)+" - "+time(x.end_time));
+  const clockMinutes=value=>{const match=String(value||"").match(/^(\\d{1,2}):(\\d{2})/);return match?Number(match[1])*60+Number(match[2]):NaN;};
+  const startMinutes=clockMinutes(x.start_time),endMinutes=clockMinutes(x.end_time);
+  kv("Hours",Number.isFinite(startMinutes)&&Number.isFinite(endMinutes)?Math.max(0,(endMinutes-startMinutes)/60).toFixed(2):"0.00");
   kv("Location",x.location||"");
   kv("Instructor",x.instructor||"");
   kv("Training description",x.description||"");

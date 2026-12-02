@@ -104,15 +104,17 @@ async function makeTablePdf(title, sections) {
   const W=612,H=792,margin=40,contentW=W-margin*2;
   const red=rgb(.78,.05,.05),gray=rgb(.35,.39,.45);
   let page=pdf.addPage([W,H]),y=H-margin;
-  const ensure = (h=16) => { if(y-h<margin){page=pdf.addPage([W,H]);y=H-margin;return true;} return false; };
+  let header;
+  const ensure = (h=16) => { if(y-h<margin){page=pdf.addPage([W,H]);y=H-margin;if(header)header();return true;} return false; };
   const wrap = (value,size=9,font=regular) => {
     const words=clean(value).split(/\s+/).filter(Boolean),lines=[];let line="";
     for(const w of words){const t=line?line+" "+w:w;if(font.widthOfTextAtSize(t,size)>contentW-125){if(line)lines.push(line);line=w;}else line=t;}
     if(line)lines.push(line);return lines;
   };
-  const header = () => {ensure(78);page.drawRectangle({x:margin,y:y-58,width:contentW,height:58,borderWidth:1,borderColor:rgb(.78,.82,.87),color:rgb(1,1,1)});page.drawCircle({x:margin+30,y:y-29,size:22,borderWidth:2,borderColor:red,color:rgb(1,1,1)});page.drawText("JFD",{x:margin+19,y:y-33,size:8,font:bold,color:red});page.drawText("JASPER FIRE DEPARTMENT",{x:margin+64,y:y-21,size:15,font:bold,color:rgb(.12,.16,.22)});page.drawText("10 18th Street East · Jasper, Alabama 35501 · 205-221-8509",{x:margin+64,y:y-35,size:7.5,font:regular,color:gray});page.drawText(title,{x:margin+64,y:y-50,size:10,font:bold,color:red});y-=72;};
+  header = () => {ensure(78);page.drawRectangle({x:margin,y:y-58,width:contentW,height:58,borderWidth:1,borderColor:rgb(.78,.82,.87),color:rgb(1,1,1)});page.drawCircle({x:margin+30,y:y-29,size:22,borderWidth:2,borderColor:red,color:rgb(1,1,1)});page.drawText("JFD",{x:margin+19,y:y-33,size:8,font:bold,color:red});page.drawText("JASPER FIRE DEPARTMENT",{x:margin+64,y:y-21,size:15,font:bold,color:rgb(.12,.16,.22)});page.drawText("10 18th Street East · Jasper, Alabama 35501 · 205-221-8509",{x:margin+64,y:y-35,size:7.5,font:regular,color:gray});page.drawText(title,{x:margin+64,y:y-50,size:10,font:bold,color:red});y-=72;};
   header();
   for(const section of sections){
+    if(section.newPage){page=pdf.addPage([W,H]);y=H-margin;header();}
     ensure(28);page.drawText(clean(section.title),{x:margin,y,size:12,font:bold,color:red});y-=16;
     for(const row of section.rows||[]){
       const label=clean(row[0]),value=clean(row[1]);if(!value)continue;
@@ -240,16 +242,36 @@ async function makeStaffingPdf(date, rows, assignments, events, people, stations
   return makeTablePdf("DAILY STAFFING REPORT",sections);
 }
 
-async function makeChecksPdf(date, rows) {
-  const sections=[{title:"APPARATUS CHECKS • "+date,rows:[]}];
-  for(const r of rows||[]){
-    sections[0].rows.push(
-      ["Apparatus",r.apparatus_name||r.apparatus_id],["Performed By",r.inspector_name||r.performed_by],
-      ["Check Date",r.check_date],["Check Time",r.check_time],["Status",r.status],
-      ["Problems",r.problem_count],["Notes",r.notes],["Checklist",r.checklist?JSON.stringify(r.checklist):""]
-    );
+async function makeChecksPdf(date, rows, apparatusRows=[], personnelRows=[], itemRows=[]) {
+  const itemById=new Map((itemRows||[]).map(x=>[String(x.item_id),x]));
+  const unique=new Map();
+  for(const row of rows||[]){
+    const key=row.check_id?String(row.check_id):[row.apparatus_id,row.check_date,row.check_time].join("|");
+    if(!unique.has(key))unique.set(key,row);
   }
-  if(!rows?.length) sections[0].rows.push(["Result","No apparatus checks were recorded for this shift."]);
+  const checks=[...unique.values()];
+  const sections=checks.map((r,index)=>{
+    const app=(apparatusRows||[]).find(x=>Number(x.apparatus_id)===Number(r.apparatus_id));
+    const person=(personnelRows||[]).find(x=>String(x.auth_user_id)===String(r.performed_by));
+    const raw=r.checklist||{};
+    const entries=Array.isArray(raw)?raw:Object.entries(raw).filter(([key])=>/^\\d+$/.test(key)).map(([item_id,status])=>({item_id,status,notes:raw[item_id+"_notes"]||raw[item_id+"__notes"]||""}));
+    const details=entries.map(entry=>{
+      const item=itemById.get(String(entry.item_id||entry.id||""))||{};
+      const status=String(entry.status||entry.value||"").toLowerCase();
+      return {...entry,item_text:entry.item_text||entry.label||item.item_text||"Checklist item",category:entry.category||item.category||"",status,notes:entry.notes||raw[String(entry.item_id||entry.id||"")+"_notes"]||""};
+    });
+    const attention=details.filter(x=>x.status.includes("attention")||x.status.includes("issue"));
+    const resolved=details.filter(x=>x.status.includes("resolved")||x.status.includes("fixed"));
+    const result=attention.length?"Items need attention":resolved.length?"Issues found and resolved":"All items checked OK";
+    const issueLines=list=>list.map(x=>[x.category,x.item_text].filter(Boolean).join(" — ")+(x.notes?" · Notes: "+x.notes:"")).join("; ");
+    const rowsOut=[["Apparatus",app?.unit_number||r.apparatus_name||"Apparatus"],["Performed By",person?[person.first_name,person.last_name].filter(Boolean).join(" "):r.inspector_name||"Name not recorded"],["Check Date",r.check_date||date],["Check Time",String(r.check_time||"").slice(0,5)],["Result",result]];
+    if(attention.length)rowsOut.push(["Items needing attention",issueLines(attention)]);
+    if(resolved.length)rowsOut.push(["Issues found and resolved",issueLines(resolved)]);
+    if(!attention.length&&!resolved.length&&r.problem_count>0)rowsOut.push(["Details","Flagged checklist items were recorded, but their descriptions could not be resolved."]);
+    if(r.notes)rowsOut.push(["Additional Notes",r.notes]);
+    return {title:(app?.unit_number||r.apparatus_name||"APPARATUS CHECK")+" • "+(r.check_date||date),rows:rowsOut,newPage:index>0};
+  });
+  if(!checks.length)sections.push({title:"APPARATUS CHECKS • "+date,rows:[["Result","No apparatus checks were recorded for this shift."]]});
   return makeTablePdf("APPARATUS CHECKS REPORT",sections);
 }
 
@@ -259,8 +281,9 @@ async function makeTrainingPdf(records) {
       const name=a.personnel_name||[a.personnel?.first_name,a.personnel?.last_name].filter(Boolean).join(" ")||"Personnel";
       return name+(a.shift_at_training?" · "+a.shift_at_training+" Shift":"")+" ("+Number(a.hours||0).toFixed(2)+" hrs)";
     }).join(", ");
-    const start=String(r.start_time||"").split(":").map(Number),end=String(r.end_time||"").split(":").map(Number);
-    const hours=start.length===2&&end.length===2?Math.max(0,(end[0]*60+end[1]-start[0]*60-start[1])/60):0;
+    const clockMinutes=value=>{const match=String(value||"").match(/^(\\d{1,2}):(\\d{2})/);return match?Number(match[1])*60+Number(match[2]):NaN;};
+    const start=clockMinutes(r.start_time),end=clockMinutes(r.end_time);
+    const hours=Number.isFinite(start)&&Number.isFinite(end)?Math.max(0,(end-start)/60):0;
     return {
       title:(r.shift?r.shift+" SHIFT":"TRAINING EVENT")+" • "+fmtDate(r.training_date),
       rows:[
@@ -496,6 +519,27 @@ async function sendReinspectionReminders(now = new Date()) {
 }
 
 
+function parsePackageTimestamp(value){
+  let raw=String(value||"").trim();if(!raw)return NaN;
+  raw=raw.replace(" ","T");
+  if(/[+-]\\d{2}$/.test(raw))raw+=":00";
+  if(!/(?:Z|[+-]\\d{2}:\\d{2})$/i.test(raw))raw+="Z";
+  return Date.parse(raw);
+}
+function incidentsForShift(rows,startUtc,endUtc){
+  const start=Date.parse(startUtc),end=Date.parse(endUtc);
+  return (rows||[]).filter(row=>{const at=parsePackageTimestamp(row.dispatch_time);return Number.isFinite(at)&&at>=start&&at<end;});
+}
+function completedIncidentReports(incident){
+  return (Array.isArray(incident?.reports)?incident.reports:[]).filter(report=>{
+    const status=String(report?.status||"").toLowerCase();
+    return status==="ready_for_neris"||(["complete","finished"].includes(status)&&!!(report.finished_at||report.completed_at||report.validation?.ok===true));
+  });
+}
+function completedStandaloneReports(rows){
+  return (rows||[]).filter(report=>["ready_for_neris","complete","finished"].includes(String(report?.status||"").toLowerCase()));
+}
+
 async function handleManualShiftPackage(req,res,mode="email") {
   try {
     if(!SUPABASE_SERVICE_KEY||!process.env.BREVO_API_KEY||!process.env.BREVO_FROM_EMAIL)throw new Error("Report package service is not configured.");
@@ -524,7 +568,7 @@ async function handleManualShiftPackage(req,res,mode="email") {
       supa("staffing_special_events?select=event_id,event_date,event_name,location,start_time,end_time,details,personnel_needed,staffing_special_event_signups(personnel_id,signup_type,personnel(first_name,last_name))&event_date=eq."+encodeURIComponent(date)+"&cancelled_at=is.null&order=start_time"),
       supa("apparatus_checks?select=*&check_date=eq."+encodeURIComponent(date)+"&order=apparatus_id,check_time"),
       supa("training_records?select=*,training_attendees(hours,personnel_name,shift_at_training,personnel(first_name,last_name))&training_date=eq."+encodeURIComponent(date)+"&shift=eq."+shift+"&conducted=eq.true&order=shift"),
-      supa("incidents?select=*&dispatch_time=gte."+encodeURIComponent(startUtc)+"&dispatch_time=lt."+encodeURIComponent(endUtc)+"&order=dispatch_time"),
+      supa("incidents?select=*&or=(dispatch_time.like."+encodeURIComponent(date)+"*,dispatch_time.like."+encodeURIComponent(nextDate(date))+"*)&order=dispatch_time"),
       supa("standalone_reports?select=*&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at"),
       supa("hydrant_inspections?select=hydrant_id,inspected_at,inspector,created_by,created_at&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at"),
       supa("hydrant_flow_tests?select=hydrant_id,test_hydrant_id,flow_hydrant_id,tested_at,tester,created_by,created_at,static_pressure,residual_pressure,calculated_flow_gpm,rate_gpm&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at"),
@@ -532,6 +576,12 @@ async function handleManualShiftPackage(req,res,mode="email") {
       supa("inspections?select=*&inspection_date=eq."+encodeURIComponent(date)+"&order=inspection_time")
     ]);
     const peopleByAuth=new Map((activityPersonnel||[]).filter(p=>p.auth_user_id).map(p=>[String(p.auth_user_id),[p.first_name,p.last_name].filter(Boolean).join(" ")]));
+    const [checkApparatus,checkItems]=await Promise.all([
+      supa("apparatus?select=apparatus_id,unit_number"),
+      supa("apparatus_check_items?select=item_id,apparatus_id,category,item_text,sort_order&order=apparatus_id,sort_order,item_id")
+    ]);
+    const packageIncidents=incidentsForShift(incidents,startUtc,endUtc).map(i=>({...i,reports:completedIncidentReports(i)})).filter(i=>i.reports.length);
+    const packageStandalone=completedStandaloneReports(standalone);
     const preplans=await supa("preincident_plans?select=id,title,address,property_name,created_at,updated_at,created_by,updated_by");
     const withinShift=value=>!!value&&String(value)>=startUtc&&String(value)<endUtc;
     const preplanActivity=[];
@@ -542,7 +592,7 @@ async function handleManualShiftPackage(req,res,mode="email") {
     const pdfs=[];
     const addPdf=async(name,bytes)=>pdfs.push({name,bytes});
     await addPdf("01 - Daily Staffing Report.pdf",await makeStaffingPdf(date,staffing||[],staffAssignments||[],staffEvents||[],staffPeople||[],staffStations||[],staffApparatus||[],specialEventRows||[]));
-    await addPdf("02 - Apparatus Checks.pdf",await makeChecksPdf(date,checks||[]));
+    await addPdf("02 - Apparatus Checks.pdf",await makeChecksPdf(date,checks||[],checkApparatus||[],activityPersonnel||[],checkItems||[]));
     await addPdf("03 - Training Reports.pdf",await makeTrainingPdf(training||[]));
     await addPdf("04 - Hydrant Activity Report.pdf",await makeHydrantPdf(date,hydrantInspections||[],hydrantFlowTests||[],peopleByAuth));
     const inspectionSections=(inspections||[]).map(x=>({title:(x.occupancy_name||"Fire Inspection")+" • "+date,rows:[
@@ -551,13 +601,11 @@ async function handleManualShiftPackage(req,res,mode="email") {
     ]}));
     await addPdf("05 - Fire Inspection Reports.pdf",await makeTablePdf("FIRE INSPECTION REPORTS",inspectionSections.length?inspectionSections:[{title:"FIRE INSPECTIONS • "+date,rows:[["Result","No fire inspection reports were recorded for this shift date."]]}]));
     let n=6,reportCount=0;
-    for(const incident of incidents||[]){
-      const reports=Array.isArray(incident.reports)?incident.reports:[];
-      if(!reports.length)continue;
+    for(const incident of packageIncidents){
       await addPdf(String(n++).padStart(2,"0")+" - "+clean(incident.cad||incident.cad_number||"Incident")+" - Incident Report.pdf",await makeIncidentPdf(incident));
-      reportCount+=reports.length;
+      reportCount+=incident.reports.length;
     }
-    for(const report of standalone||[]){
+    for(const report of packageStandalone){
       const label=String(report?.report_type||"").startsWith("pcr_")?"PCR":"Fire Report";
       await addPdf(String(n++).padStart(2,"0")+" - Standalone - "+label+".pdf",await makeStandaloneReportPdf({},report));
       reportCount++;
@@ -654,7 +702,7 @@ export default async function handler(req,res) {
     const specialEventRows=await supa("staffing_special_events?select=event_id,event_date,event_name,location,start_time,end_time,details,personnel_needed,staffing_special_event_signups(personnel_id,signup_type,personnel(first_name,last_name))&event_date=eq."+shiftStart+"&cancelled_at=is.null&order=start_time");
     const checks=await supa("apparatus_checks?select=*&check_date=eq."+shiftStart+"&order=apparatus_id,check_time");
     const training=await supa("training_records?select=*,training_attendees(hours,personnel_name,shift_at_training,personnel(first_name,last_name))&training_date=eq."+shiftStart+"&conducted=eq.true&order=shift");
-    const incidents=await supa("incidents?select=*&dispatch_time=gte."+encodeURIComponent(startUtc)+"&dispatch_time=lt."+encodeURIComponent(endUtc)+"&order=dispatch_time");
+    const incidents=await supa("incidents?select=*&or=(dispatch_time.like."+encodeURIComponent(shiftStart)+"*,dispatch_time.like."+encodeURIComponent(nextDate(shiftStart))+"*)&order=dispatch_time");
     const standalone=await supa("standalone_reports?select=*&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at");
     const [hydrantInspections,hydrantFlowTests,preplans,activityPersonnel,inspections]=await Promise.all([
       supa("hydrant_inspections?select=hydrant_id,inspected_at,inspector,created_by,created_at&created_at=gte."+encodeURIComponent(startUtc)+"&created_at=lt."+encodeURIComponent(endUtc)+"&order=created_at"),
@@ -664,6 +712,12 @@ export default async function handler(req,res) {
       supa("inspections?select=*&inspection_date=eq."+encodeURIComponent(shiftStart)+"&order=inspection_time")
     ]);
     const peopleByAuth=new Map((activityPersonnel||[]).filter(p=>p.auth_user_id).map(p=>[String(p.auth_user_id),[p.first_name,p.last_name].filter(Boolean).join(" ")]));
+    const [checkApparatus,checkItems]=await Promise.all([
+      supa("apparatus?select=apparatus_id,unit_number"),
+      supa("apparatus_check_items?select=item_id,apparatus_id,category,item_text,sort_order&order=apparatus_id,sort_order,item_id")
+    ]);
+    const packageIncidents=incidentsForShift(incidents,startUtc,endUtc).map(i=>({...i,reports:completedIncidentReports(i)})).filter(i=>i.reports.length);
+    const packageStandalone=completedStandaloneReports(standalone);
     const withinShift=value=>!!value&&String(value)>=startUtc&&String(value)<endUtc;
     const preplanActivity=[];
     for(const p of preplans||[]){
@@ -684,7 +738,7 @@ export default async function handler(req,res) {
     const attachments=[];
     const staffingPdf=await makeStaffingPdf(shiftStart,staffing||[],staffAssignments||[],staffEvents||[],staffPeople||[],staffStations||[],staffApparatus||[],specialEventRows||[]);
     attachments.push({content:Buffer.from(staffingPdf).toString("base64"),filename:"01 - Daily Staffing Report.pdf"});
-    const checksPdf=await makeChecksPdf(shiftStart,checks||[]);
+    const checksPdf=await makeChecksPdf(shiftStart,checks||[],checkApparatus||[],activityPersonnel||[],checkItems||[]);
     attachments.push({content:Buffer.from(checksPdf).toString("base64"),filename:"02 - Apparatus Checks.pdf"});
     const trainingPdf=await makeTrainingPdf(training||[]);
     const hydrantPdf=await makeHydrantPdf(shiftStart,hydrantInspections||[],hydrantFlowTests||[],peopleByAuth);
@@ -700,17 +754,15 @@ export default async function handler(req,res) {
       attachments.push({content:Buffer.from(trainingPdf).toString("base64"),filename:"05 - Training Reports.pdf"});
       attachmentNumber=6;
     }
-    for(const incident of incidents||[]){
-      const reports=Array.isArray(incident.reports)?incident.reports:[];
-      if(!reports.length) continue;
+    for(const incident of packageIncidents){
       const pdf=await makeIncidentPdf(incident);
       attachments.push({
         content:Buffer.from(pdf).toString("base64"),
         filename:String(attachmentNumber++).padStart(2,"0")+" - "+clean(incident.cad||incident.cad_number||"Incident")+" - Incident Report.pdf"
       });
-      reportCount+=reports.length;
+      reportCount+=incident.reports.length;
     }
-    for(const report of standalone||[]){
+    for(const report of packageStandalone){
       const pdf=await makeStandaloneReportPdf({},report);
       const label=String(report?.report_type||"report").startsWith("pcr_")?"PCR":"Fire Report";
       attachments.push({content:Buffer.from(pdf).toString("base64"),filename:String(attachmentNumber++).padStart(2,"0")+" - Standalone - "+label+".pdf"});
