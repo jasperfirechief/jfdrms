@@ -9,7 +9,7 @@ async function supa(path){
   return data;
 }
 async function authenticate(req){
-  const token=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+  const token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
   if(!token)throw Object.assign(new Error("Sign in required."),{status:401});
   const r=await fetch(SUPABASE_URL+"/auth/v1/user",{headers:{apikey:PUBLISHABLE_KEY,Authorization:"Bearer "+token}});
   if(!r.ok)throw Object.assign(new Error("Invalid session."),{status:401});
@@ -17,7 +17,7 @@ async function authenticate(req){
   if(!profile?.active||profile.app_role!=="clerk")throw Object.assign(new Error("Clerk access required."),{status:403});
   return user;
 }
-const validDate=v=>/^\\d{4}-\\d{2}-\\d{2}$/.test(String(v||""));
+const validDate=v=>/^\d{4}-\\d{2}-\\d{2}$/.test(String(v||""));
 function complete(rows){return Array.isArray(rows)&&rows.length>0&&rows.every(x=>(x.daily_personnel_assignments||[]).some(p=>String(p.assignment_role||"").toLowerCase()==="driver"));}
 export default async function handler(req,res){
   try{
