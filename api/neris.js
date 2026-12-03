@@ -5,7 +5,7 @@ const DEPARTMENT_ID = String(process.env.NERIS_DEPARTMENT_ID || "");
 const SUPABASE_URL = "https://audgtwcctdoiptuekqvn.supabase.co";
 const SUPABASE_KEY = "sb_publishable_oiWaymVcSB3UuhzNsO5kSg_ghVfnOwz";
 
-async function requireNerisRole(req, allowed = ["admin","clerk"]) {
+async function requireNerisRole(req, allowed = ["admin"]) {
   const auth = req.headers.authorization || "";
   if (!auth.startsWith("Bearer ")) throw new Error("Authentication required.");
   const headers = { apikey: SUPABASE_KEY, Authorization: auth };
@@ -15,7 +15,7 @@ async function requireNerisRole(req, allowed = ["admin","clerk"]) {
   const profileResponse = await fetch(SUPABASE_URL + "/rest/v1/users?select=app_role,active&user_id=eq." + encodeURIComponent(user.id), { headers });
   if (!profileResponse.ok) throw new Error("Unable to verify RMS permissions.");
   const profile = (await profileResponse.json())?.[0];
-  if (profile?.active !== true || !allowed.includes(profile.app_role)) throw new Error("Administrator or Clerk access required.");
+  if (profile?.active !== true || !allowed.includes(profile.app_role)) throw new Error("Administrator access required.");
   return { user, role: profile.app_role, headers };
 }
 
@@ -203,19 +203,13 @@ export default async function handler(req, res) {
     if (!body || !["validate","submit"].includes(body.action) || !body.payload) {
       return res.status(400).json({ ok:false, error:"A NERIS validation or submission payload is required." });
     }
-    const access = await requireNerisRole(req, ["admin","clerk"]);
+    const access = await requireNerisRole(req, ["admin"]);
     if (body.action === "submit") {
       if (!body.cad || !body.report_id || !body.incident_id) throw new Error("Incident and report identifiers are required for NERIS submission.");
       let incidentRow = null;
-      if (access.role === "clerk") {
-        const verify = await fetch(SUPABASE_URL + "/rest/v1/rpc/clerk_search_incident_reports", { method:"POST", headers:{...access.headers,"Content-Type":"application/json"}, body:"{}" });
-        if (!verify.ok) throw new Error("Unable to verify the incident report.");
-        incidentRow = (await verify.json() || []).find(x => String(x.cad) === String(body.cad));
-      } else {
-        const verify = await fetch(SUPABASE_URL + "/rest/v1/incidents?select=cad,reports&cad=eq." + encodeURIComponent(body.cad), { headers:access.headers });
-        if (!verify.ok) throw new Error("Unable to verify the incident report.");
-        incidentRow = (await verify.json() || [])[0];
-      }
+      const verify = await fetch(SUPABASE_URL + "/rest/v1/incidents?select=cad,reports&cad=eq." + encodeURIComponent(body.cad), { headers:access.headers });
+      if (!verify.ok) throw new Error("Unable to verify the incident report.");
+      incidentRow = (await verify.json() || [])[0];
       const report = (incidentRow?.reports || []).find(x => String(x?.report_id || "") === String(body.report_id));
       if (!report || report.status !== "ready_for_neris" || String(report.report_type || "").startsWith("pcr_")) throw new Error("Only an incident report awaiting NERIS review can be submitted by this account.");
       const detailsResponse = await fetch(SUPABASE_URL + "/rest/v1/incident_details?select=incident_id&cad=eq." + encodeURIComponent(body.cad), { headers:access.headers });

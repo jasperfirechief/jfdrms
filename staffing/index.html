@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#991b1b"><meta name="application-name" content="JFD STAFFING"><meta name="apple-mobile-web-app-title" content="JFD STAFFING"><link rel="icon" type="image/svg+xml" href="/icon.svg?v=2"><link rel="apple-touch-icon" href="/icon.svg?v=2"><link rel="manifest" href="/manifest.json"><title>JFD STAFFING</title>
+<meta name="theme-color" content="#991b1b"><meta name="application-name" content="JFD STAFFING"><meta name="apple-mobile-web-app-title" content="JFD STAFFING"><link rel="icon" type="image/svg+xml" href="/icon.svg?v=4"><link rel="apple-touch-icon" href="/icon.svg?v=4"><link rel="manifest" href="/manifest.json?v=20261203-1"><title>JFD STAFFING</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
@@ -12,10 +12,10 @@ body{background:#f1f5f9;color:#0f172a;font-family:Arial,sans-serif}.card{backgro
 <body>
 <div id="loginView" class="min-h-screen flex items-center justify-center p-4">
  <form id="loginForm" class="card w-full max-w-md p-7">
-  <div class="text-center mb-6"><div class="text-red-800 font-black tracking-widest text-sm">JASPER FIRE DEPARTMENT</div><h1 class="text-2xl font-black mt-2">JFD STAFFING</h1><p class="text-sm text-slate-500 mt-1">Enter your department email and password, then install.</p></div>
+  <div class="text-center mb-6"><div class="text-red-800 font-black tracking-widest text-sm">JASPER FIRE DEPARTMENT</div><h1 class="text-2xl font-black mt-2">JFD STAFFING</h1><p class="text-sm text-slate-500 mt-1">Sign in with your department email and password to open the staffing calendar.</p></div>
   <label class="block text-sm font-semibold mb-3">Email<input id="email" type="email" autocomplete="username" required class="mt-1 w-full border rounded-lg p-3"></label>
   <label class="block text-sm font-semibold mb-4">Password<input id="password" type="password" autocomplete="current-password" required class="mt-1 w-full border rounded-lg p-3"></label>
-  <button id="installBtn" type="submit" class="w-full bg-red-800 text-white rounded-lg p-3 font-bold">Install</button><p id="loginError" class="text-red-700 text-sm mt-3"></p><p id="installHelp" class="text-slate-500 text-xs mt-2" aria-live="polite"></p>
+  <button id="installBtn" type="submit" class="w-full bg-red-800 text-white rounded-lg p-3 font-bold">Sign In</button><button id="installAppBtn" type="button" class="w-full mt-2 border border-slate-300 rounded-lg p-3 font-bold">Install App</button><p id="loginError" class="text-red-700 text-sm mt-3"></p><p id="installHelp" class="text-slate-500 text-xs mt-2" aria-live="polite"></p>
  </form>
 </div>
 <div id="appView" class="hidden min-h-screen">
@@ -49,7 +49,7 @@ async function loadMonth(){
  const y=cursor.getFullYear(),m=cursor.getMonth(),first=new Date(y,m,1),days=new Date(y,m+1,0).getDate(),from=localDate(first),to=localDate(new Date(y,m,days));
  $("monthTitle").textContent=first.toLocaleDateString("en-US",{month:"long",year:"numeric"});
  $("calendar").innerHTML='<div class="col-span-7 p-3 text-sm text-slate-500">Loading calendar…</div>';
- const staff=await db.from("daily_staffing").select("staffing_id,staffing_date,shift,completed_at,completed_by_name").gte("staffing_date",from).lte("staffing_date",to);
+ const staff=await db.from("daily_staffing").select("staffing_id,staffing_date,shift").gte("staffing_date",from).lte("staffing_date",to);
  if(staff.error)throw staff.error;
  monthRecords=staff.data||[];
  const byDate=new Map(monthRecords.map(x=>[String(x.staffing_date).slice(0,10),x]));
@@ -57,7 +57,7 @@ async function loadMonth(){
  for(let i=0;i<first.getDay();i++)cells.push('<div class="day rounded-lg bg-slate-50"></div>');
  for(let d=1;d<=days;d++){
   const key=localDate(new Date(y,m,d)),sh=shiftFor(key),s=byDate.get(key);
-  cells.push('<button data-date="'+key+'" class="day relative overflow-hidden text-left border rounded-lg p-2 '+(key===selected?'selected ':'')+(key===localDate(new Date())?'today ':'')+'"><span class="absolute top-0 right-0 w-6 h-6" style="background:'+shiftColor(sh)+';clip-path:polygon(0 0,100% 0,100% 100%)"></span><span class="absolute top-1 right-1 text-white text-[9px] font-black">'+sh+'</span><b class="text-sm">'+d+'</b>'+(isKelley(key)?'<span class="absolute left-0 right-0 top-1/2 h-1.5 bg-yellow-400"></span>':'')+(s?(s.completed_at?'<span class="block text-[10px] text-green-700 mt-2 font-bold">Completed ✓</span>':'<span class="block text-[10px] text-blue-800 mt-2 font-bold">Staffing saved</span>'):'')+'</button>');
+  cells.push('<button data-date="'+key+'" class="day relative overflow-hidden text-left border rounded-lg p-2 '+(key===selected?'selected ':'')+(key===localDate(new Date())?'today ':'')+'"><span class="absolute top-0 right-0 w-6 h-6" style="background:'+shiftColor(sh)+';clip-path:polygon(0 0,100% 0,100% 100%)"></span><span class="absolute top-1 right-1 text-white text-[9px] font-black">'+sh+'</span><b class="text-sm">'+d+'</b>'+(isKelley(key)?'<span class="absolute left-0 right-0 top-1/2 h-1.5 bg-yellow-400"></span>':'')+(s?'<span class="block text-[10px] text-blue-800 mt-2 font-bold">Staffing saved</span>':'')+'</button>');
  }
  $("calendar").innerHTML=cells.join("");
  $("calendar").querySelectorAll("[data-date]").forEach(b=>b.onclick=()=>selectDate(b.dataset.date));
@@ -67,7 +67,7 @@ async function selectDate(date){selected=date;$("rosterDate").value=date;$("rost
 function timeLabel(v){const s=String(v||"").slice(0,5);if(!/^\d\d:\d\d$/.test(s))return s;const [h,m]=s.split(":").map(Number);return (h%12||12)+":"+m.toString().padStart(2,"0")+" "+(h>=12?"PM":"AM")}
 async function loadDetails(){
  const shift=$("rosterDate").value===selected?$("rosterShift").value:shiftFor(selected);
- const r=await db.from("daily_staffing").select("staffing_id,completed_at,completed_by_name").eq("staffing_date",selected).eq("shift",shift).maybeSingle();
+ const r=await db.from("daily_staffing").select("staffing_id").eq("staffing_date",selected).eq("shift",shift).maybeSingle();
  if(r.error)throw r.error;
  let regular='<p class="text-sm text-slate-500">No regular shift staffing saved for this date.</p>';
  if(r.data){
@@ -75,26 +75,7 @@ async function loadDetails(){
   if(a.error)throw a.error;
   regular='<div class="space-y-2">'+(a.data||[]).map(x=>'<div class="border rounded-lg p-3"><b>'+esc(x.stations?.station_name||"Station")+' · '+esc(x.apparatus?.unit_number||"Apparatus")+'</b><div class="text-sm text-slate-600 mt-1">'+(x.daily_personnel_assignments||[]).filter(p=>jfdCanViewTestAccounts()||!["ff@test.com","officer@test.com"].includes(String(p.personnel?.email||"").toLowerCase())).map(p=>esc((p.personnel?.first_name||"")+" "+(p.personnel?.last_name||""))+" · "+esc(p.assignment_role)+" · "+esc(p.scheduled_start_time&&p.scheduled_end_time?String(p.scheduled_start_time).slice(0,5)+"–"+String(p.scheduled_end_time).slice(0,5):"0700–0700")).join(", ")+'</div></div>').join("")+'</div>';
  }
- let signoff='';
- if(r.data?.completed_at){
-  signoff='<div class="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800"><b>Daily staffing completed ✓</b><div>Signed by '+esc(r.data.completed_by_name||"Officer/Admin")+' · '+esc(new Date(r.data.completed_at).toLocaleString())+'</div></div>';
- }else if(r.data&&["admin","officer"].includes(profile.app_role)){
-  signoff='<div class="mt-4"><button id="completeDailyStaffing" class="rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white">Complete Daily Staffing</button><p class="text-xs text-slate-500 mt-1">Sign off after reviewing this date and shift. Any later staffing change will clear the sign-off.</p></div>';
- }else if(r.data){
-  signoff='<p class="mt-4 text-sm text-amber-700">Daily staffing has not yet been signed off.</p>';
- }
- $("details").innerHTML='<h2 class="font-black text-lg mb-3">'+selected+' · '+shift+' Shift</h2><h3 class="font-bold mb-2">Daily Staffing</h3>'+regular+signoff;
- const completeButton=$("completeDailyStaffing");
- if(completeButton)completeButton.onclick=async()=>{
-  if(!confirm("Confirm that you reviewed and completed daily staffing for "+selected+" · "+shift+" Shift?"))return;
-  completeButton.disabled=true;completeButton.textContent="Saving sign-off…";
-  try{
-   const fullName=[profile.first_name,profile.last_name].filter(Boolean).join(" ")||me.email||"Officer/Admin";
-   const saved=await db.from("daily_staffing").update({completed_at:new Date().toISOString(),completed_by_user_id:me.id,completed_by_name:fullName}).eq("staffing_id",r.data.staffing_id).select("staffing_id").single();
-   if(saved.error)throw saved.error;
-   await loadMonth();await loadDetails();
-  }catch(e){alert("Could not save sign-off: "+e.message);completeButton.disabled=false;completeButton.textContent="Complete Daily Staffing"}
- };
+ $("details").innerHTML='<h2 class="font-black text-lg mb-3">'+selected+' · '+shift+' Shift</h2><h3 class="font-bold mb-2">Daily Staffing</h3>'+regular;
 }
 function staffShiftForDate(date){return shiftFor(date)}
 async function getOrCreateStaffing(date,shift){const q=await db.from("daily_staffing").select("staffing_id").eq("staffing_date",date).eq("shift",shift).maybeSingle();if(q.error)return {error:q.error};if(q.data)return {data:q.data};const n=await db.from("daily_staffing").insert({staffing_date:date,shift,managed_by_user_id:me.id}).select("staffing_id").single();return n.error?{error:n.error}:{data:n.data}}
@@ -139,9 +120,10 @@ async function promptInstall(){
  if(help)help.textContent=/iPhone|iPad|iPod/i.test(ua)?"In Safari, tap Share, then Add to Home Screen.":/Android/i.test(ua)?"In Chrome, open the menu (⋮), then tap Install app or Add to Home screen.":"In Chrome or Edge, use the install icon in the address bar, or open the browser menu and choose Install JFD STAFFING.";
  return false;
 }
+$("installAppBtn").onclick=promptInstall;
 
 window.addEventListener("appinstalled",()=>{const h=$("installHelp");if(h)h.textContent="JFD STAFFING was installed successfully.";});
-$("loginForm").onsubmit=async e=>{e.preventDefault();const button=$("installBtn");button.disabled=true;button.textContent="Opening installer…";$("loginError").textContent="";try{const installTask=promptInstall();const {data,error}=await db.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error)throw error;await initialize(data.user);await installTask;}catch(error){$("loginError").textContent=error.message;button.disabled=false;button.textContent="Install";}}
+$("loginForm").onsubmit=async e=>{e.preventDefault();const button=$("installBtn");button.disabled=true;button.textContent="Signing in…";$("loginError").textContent="";try{const {data,error}=await db.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error)throw error;await initialize(data.user);}catch(error){$("loginError").textContent=error.message;button.disabled=false;button.textContent="Sign In";}}
 async function initialize(user){me=user;const p=await db.from("users").select("*").eq("user_id",user.id).maybeSingle();if(p.error)throw p.error;if(!p.data?.active)throw Error("Your RMS account is inactive.");profile=p.data;const person=await db.from("personnel").select("id,active").eq("auth_user_id",user.id).maybeSingle();if(person.error)throw person.error;if(!person.data?.active)throw Error("Your personnel account is inactive.");personnelId=person.data.id;$("loginView").classList.add("hidden");$("appView").classList.remove("hidden");$("userLabel").textContent=(profile.first_name||"")+" "+(profile.last_name||"")+" · "+profile.app_role.toUpperCase();cursor=new Date(selected+"T12:00:00");await refreshAll();await initStaffingTools();startStaffRealtime()}
 $("logoutBtn").onclick=async()=>{if(staffRealtimeChannel)await db.removeChannel(staffRealtimeChannel);staffRealtimeChannel=null;await db.auth.signOut({scope:"local"});location.reload()};
 $("prev").onclick=async()=>{cursor=new Date(cursor.getFullYear(),cursor.getMonth()-1,1);await loadMonth()};
