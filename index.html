@@ -2695,34 +2695,30 @@ function buildNerisLocation(value,lat,lng){
   return loc;
 }
 function buildNerisPayload(data){
-  const incidentNumber=$("reportModal")?.dataset.cad||data.rCad||data.rIncidentNumber||data.rDate||("JFD-"+Date.now());
-  // CAD dispatch time supplies all three NERIS call-level timestamps.
-  // Apparatus response times remain separate unit-response fields.
+  const incidentNumber=$("reportModal")?.dataset.cad||data.rCad||data.rIncidentNumber||"";
+  // JFD dispatch policy: all three call-level timestamps use the CAD dispatch time.
+  // Apparatus response timestamps remain separate and use the times recorded for each unit.
   const baseTime=nerisCadDispatchTimestamp(data);
   const callArrival=baseTime,callAnswered=baseTime,callCreate=baseTime;
-  const primaryType=data.rPrimaryIncidentType||data.rNerisType||data.rIncidentType||"";
   const selectedTypes=Array.isArray(data.incident_types)?data.incident_types.filter(Boolean):[];
+  const primaryType=data.rPrimaryIncidentType||data.rNerisType||data.rIncidentType||selectedTypes[0]||"";
   const incidentTypes=[primaryType,...selectedTypes.filter(x=>x!==primaryType),...(data.rSecondaryIncidentType?[data.rSecondaryIncidentType]:[])].filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i);
-  const location=buildNerisLocation(data.rLocation,data.rLatitude,data.rLongitude); const point=location.point||null; delete location.point;
-  const units=(data.responding_apparatus||[]).filter(u=>u.unit_number).map(u=>{
-    const t=u.times||{};
-    return {
-      reported_unit_id:u.unit_number,
-      dispatch:nerisIso(t.dispatch||data.rDispatch,callCreate),
-      enroute_to_scene:nerisIso(t.enroute||data.rEnroute,callCreate),
-      on_scene:nerisIso(t.on_scene||data.rOnscene,callAnswered),
-      unit_clear:nerisIso(t.in_service||t.cancelled||t.clear||data.rCleared,callAnswered),
-      unable_to_dispatch:false
-    };
+  const location=buildNerisLocation(data.rLocation,data.rLatitude,data.rLongitude);
+  const point=location.point||null;
+  delete location.point;
+  const units=(data.responding_apparatus||[]).filter(u=>u&&u.unit_number).map(u=>{
+    const t=u.times||{},row={reported_unit_id:String(u.unit_number)};
+    const put=(key,target)=>{const value=nerisIso(t[key],null);if(value)row[target]=value;};
+    put("dispatch","dispatch");
+    put("enroute","enroute_to_scene");
+    put("on_scene","on_scene");
+    put("cancelled","canceled_enroute");
+    put("in_service","unit_clear");
+    return row;
   });
-  // Do not fabricate a responding unit; local validation requires a real selected unit.
   const payload={
-    base:{
-      incident_number:String(incidentNumber),
-      location,
-      outcome_narrative:data.rNarrative||""
-    },
-    incident_types:incidentTypes.map(x=>({type:x})),
+    base:{incident_number:String(incidentNumber),location},
+    incident_types:incidentTypes.map(x=>({primary:x===primaryType,type:x})),
     dispatch:{
       incident_number:String(data.rDispatchIncidentNumber||incidentNumber),
       call_arrival:callArrival,
@@ -2732,67 +2728,77 @@ function buildNerisPayload(data){
       unit_responses:units
     }
   };
+  if(point){payload.base.point=point;payload.dispatch.point=point;}
+  if(String(data.rNarrative||"").trim())payload.base.outcome_narrative=String(data.rNarrative).trim();
+
   const structureIncident=incidentTypes.some(x=>/STRUCTURE_FIRE|STRUCTURAL_INVOLVEMENT|ROOM_AND_CONTENTS_FIRE|CONFINED_COOKING_APPLIANCE_FIRE|CHIMNEY_FIRE/.test(String(x)));
   const fireIncident=incidentTypes.some(x=>/^FIRE\|/.test(String(x))||/^FIRE$/.test(String(x)));
-  const mapWater={Hydrant:"HYDRANT_GREATER_500", "Tank Water":"TANK_WATER", Shuttle:"WATER_TENDER_SHUTTLE", "Nurse from Other Apparatus":"NURSE_OTHER_APPARATUS", "Draft from Static Source":"DRAFT_FROM_STATIC_SOURCE", "Supply From Fire Boat":"SUPPLY_FROM_FIRE_BOAT", "Foam / Water Additive":"FOAM_ADDITIVE"};
+  const mapWater={Hydrant:"HYDRANT_GREATER_500","Tank Water":"TANK_WATER",Shuttle:"WATER_TENDER_SHUTTLE","Nurse from Other Apparatus":"NURSE_OTHER_APPARATUS","Draft from Static Source":"DRAFT_FROM_STATIC_SOURCE","Supply From Fire Boat":"SUPPLY_FROM_FIRE_BOAT","Foam / Water Additive":"FOAM_ADDITIVE",None:"NONE"};
   const mapCondition={"No Smoke/Fire Showing":"NO_SMOKE_FIRE_SHOWING","Smoke Showing":"SMOKE_SHOWING","Smoke and Fire Showing":"SMOKE_FIRE_SHOWING","Structure Involved":"STRUCTURE_INVOLVED","Fire Spread Beyond Structure":"FIRE_SPREAD_BEYOND_STRUCTURE","Fire Out Upon Arrival":"FIRE_OUT_UPON_ARRIVAL"};
   const mapDamage={"No Damage":"NO_DAMAGE",Minor:"MINOR_DAMAGE",Moderate:"MODERATE_DAMAGE",Major:"MAJOR_DAMAGE"};
   const mapRoom={Assembly:"ASSEMBLY",Bathroom:"BATHROOM",Bedroom:"BEDROOM",Kitchen:"KITCHEN","Living Space":"LIVING_SPACE","Hallway/Foyer":"HALLWAY_FOYER",Garage:"GARAGE","Balcony/Porch/Deck":"BALCONY_PORCH_DECK",Basement:"BASEMENT",Attic:"ATTIC",Office:"OFFICE","Utility Room":"UTILITY_ROOM",Other:"OTHER",Unknown:"UNKNOWN"};
-  const mapCause={"Operating Equipment":"OPERATING_EQUIPMENT",Electrical:"ELECTRICAL","Battery/Power Storage":"BATTERY_POWER_STORAGE","Heat From Another Object":"HEAT_FROM_ANOTHER_OBJECT","Explosives/Fireworks":"EXPLOSIVES_FIREWORKS","Smoking Materials/Illicit Drugs":"SMOKING_MATERIALS_ILLICIT_DRUGS","Open Flame":"OPEN_FLAME",Cooking:"COOKING",Chemical:"CHEMICAL","Act Of Nature":"ACT_OF_NATURE",Incendiary:"INCENDIARY","Other Heat Source":"OTHER_HEAT_SOURCE","Unable to be Determined":"UNABLE_TO_BE_DETERMINED"};
-  const mapInvest={Yes:"YES",No:"NO"};
+  const mapCauseIn={"Operating Equipment":"OPERATING_EQUIPMENT",Electrical:"ELECTRICAL","Battery/Power Storage":"BATTERY_POWER_STORAGE","Heat From Another Object":"HEAT_FROM_ANOTHER_OBJECT","Explosives/Fireworks":"EXPLOSIVES_FIREWORKS","Smoking Materials/Illicit Drugs":"SMOKING_MATERIALS_ILLICIT_DRUGS","Open Flame":"OPEN_FLAME",Cooking:"COOKING",Chemical:"CHEMICAL","Act Of Nature":"ACT_OF_NATURE",Incendiary:"INCENDIARY","Other Heat Source":"OTHER_HEAT_SOURCE","Unable to be Determined":"UNABLE_TO_BE_DETERMINED"};
+  const mapCauseOut={"Operating Equipment":"EQUIPMENT_VEHICLE_USE",Electrical:"POWER_GEN_TRANS_DIST","Battery/Power Storage":"BATTERY_POWER_STORAGE","Explosives/Fireworks":"FIREWORKS","Smoking Materials/Illicit Drugs":"SMOKING_MATERIALS_ILLICIT_DRUGS","Act Of Nature":"NATURAL",Incendiary:"INCENDIARY","Unable to be Determined":"UNABLE_TO_BE_DETERMINED"};
+  const investigationTypes=Array.isArray(data.rInvestigationType)?data.rInvestigationType.filter(Boolean):(data.rInvestigationType?[data.rInvestigationType]:[]);
   if(fireIncident){
-    // NERIS treats fire_detail as a conditional module. Preserve all fire fields in
-    // the RMS, but only send the module to NERIS when it is complete enough to satisfy
-    // the module's conditional schema. This prevents optional/partial fire data from
-    // becoming an accidental NERIS validation failure.
     const outside=data.rFireLoc==="Outside";
-    const fireComplete=!!data.rFireLoc && !!data.rWater && !!data.rInvestigation &&
-      (outside || (!!data.rCondition && !!data.rDamageType && !!data.rRoom && !!data.rCause));
+    const floorRaw=String(data.rFloor??"").trim();
+    const investigationReady=data.rInvestigation==="No"||investigationTypes.length>0;
+    const fireComplete=!!data.rFireLoc&&!!mapWater[data.rWater]&&!!data.rInvestigation&&investigationReady&&
+      (outside?!!(mapCauseOut[data.rCause]||/^[A-Z_]+$/.test(String(data.rCause||""))):
+        (!!data.rCondition&&!!data.rDamageType&&!!data.rRoom&&!!data.rCause&&floorRaw!==""&&Number.isFinite(Number(floorRaw))));
     if(fireComplete){
-      const fire={water_supply:mapWater[data.rWater]||data.rWater,investigation_needed:mapInvest[data.rInvestigation]||data.rInvestigation};
-      fire.investigation_types=Array.isArray(data.rInvestigationType)?data.rInvestigationType:(data.rInvestigationType?[data.rInvestigationType]:[]);
-      const location_detail=outside?{OUTSIDE:{}}:{STRUCTURE:{}};
-      const ld=outside?location_detail.OUTSIDE:location_detail.STRUCTURE;
-      if(data.rCondition&&!outside)ld.arrival_condition=mapCondition[data.rCondition]||data.rCondition;
-      if(data.rDamageType&&!outside)ld.damage_type=mapDamage[data.rDamageType]||data.rDamageType;
-      if(data.rFloor!==undefined&&data.rFloor!==""&&!outside)ld.floor_of_origin=Number(data.rFloor);
-      if(data.rRoom&&!outside)ld.room_of_origin_type=mapRoom[data.rRoom]||data.rRoom;
-      if(data.rCause)ld.cause=mapCause[data.rCause]||data.rCause;
-      if(!outside&&data.rProgressionEvident!==undefined&&data.rProgressionEvident!=="")ld.progression_evident=data.rProgressionEvident==="Yes";
-      fire.location_detail=location_detail;
-      if(!structureIncident&&data.rAcres)fire.acres_burned=Number(data.rAcres);
+      const fire={
+        water_supply:mapWater[data.rWater],
+        investigation_needed:data.rInvestigation==="Yes"?"YES":"NO",
+        investigation_types:data.rInvestigation==="No"?["NONE"]:investigationTypes
+      };
+      if(outside){
+        const detail={type:"OUTSIDE",cause:mapCauseOut[data.rCause]||data.rCause};
+        if(data.rAcres!==undefined&&data.rAcres!==""&&Number.isFinite(Number(data.rAcres)))detail.acres_burned=Number(data.rAcres);
+        fire.location_detail=detail;
+      }else{
+        const detail={
+          type:"STRUCTURE",
+          floor_of_origin:Number(floorRaw),
+          arrival_condition:mapCondition[data.rCondition]||data.rCondition,
+          damage_type:mapDamage[data.rDamageType]||data.rDamageType,
+          room_of_origin_type:mapRoom[data.rRoom]||data.rRoom,
+          cause:mapCauseIn[data.rCause]||data.rCause
+        };
+        if(data.rProgressionEvident!==undefined&&data.rProgressionEvident!=="")detail.progression_evident=data.rProgressionEvident==="Yes";
+        fire.location_detail=detail;
+      }
       payload.fire_detail=fire;
     }
   }
   if(structureIncident){
-    const presence=v=>v==="Present"?"PRESENT":v==="Not Present"?"NOT_PRESENT":v==="Not Applicable"?"NOT_APPLICABLE":v;
-    payload.smoke_alarm={presence:{type_rr_presence:presence(data.rSmokePresence)}};
-    payload.fire_alarm={presence:{type_rr_presence:presence(data.rFireAlarm)}};
-    payload.other_alarm={presence:{type_rr_presence:presence(data.rOtherAlarm)}};
-    payload.fire_suppression={presence:{type_rr_presence:presence(data.rSuppression)}};
-    if(/CONFINED_COOKING_APPLIANCE_FIRE/.test(incidentTypes.join(" "))&&data.rCookingSuppression){
-      payload.cooking_fire_suppression={presence:{type_rr_presence:presence(data.rCookingSuppression)}};
-    }
+    const presenceMap={"Present":"PRESENT","Not Present":"NOT_PRESENT","Not Applicable":"NOT_APPLICABLE"};
+    const addPresence=(key,value,extra={})=>{const type=presenceMap[value];if(type)payload[key]={presence:{type,...(type==="PRESENT"?extra:{})}};};
+    const smokeExtra={};
+    if(data.rSmokeWorking==="Yes")smokeExtra.working=true;
+    if(data.rSmokeWorking==="No")smokeExtra.working=false;
+    addPresence("smoke_alarm",data.rSmokePresence,smokeExtra);
+    addPresence("fire_alarm",data.rFireAlarm);
+    addPresence("other_alarm",data.rOtherAlarm);
+    addPresence("fire_suppression",data.rSuppression);
+    if(/CONFINED_COOKING_APPLIANCE_FIRE/.test(incidentTypes.join(" ")))addPresence("cooking_fire_suppression",data.rCookingSuppression);
   }
+
   const patients=Array.isArray(data.patients)?data.patients:[];
   if(patients.length){
     const careMap={"Evaluated and cared for":"PATIENT_EVALUATED_CARE_PROVIDED","Evaluated and refused care":"PATIENT_EVALUATED_REFUSED_CARE","Evaluated, no care required":"PATIENT_EVALUATED_NO_CARE_REQUIRED","Refused evaluation/care":"PATIENT_REFUSED_EVALUATION_CARE","Support services provided":"PATIENT_SUPPORT_SERVICES_PROVIDED","DOA":"PATIENT_DEAD_ON_ARRIVAL"};
     const statusMap={Improved:"IMPROVED",Unchanged:"UNCHANGED","Remained the Same":"UNCHANGED",Worsened:"WORSE",Worse:"WORSE"};
-    const transportMap={"Transport by EMS Unit":"TRANSPORT_BY_EMS_UNIT","Transport by Other Agency":"OTHER_AGENCY_TRANSPORT","Patient Refused Transport":"PATIENT_REFUSED_TRANSPORT","Non-Patient Transport":"NONPATIENT_TRANSPORT","No Transport":"NO_TRANSPORT","Transported":"OTHER_AGENCY_TRANSPORT","Not Transported":"NO_TRANSPORT","Refused Treatment":"NO_TRANSPORT","Refused Transport":"PATIENT_REFUSED_TRANSPORT","Refused Treatment/Transport":"PATIENT_REFUSED_TRANSPORT"};
+    const transportMap={"Transport by EMS Unit":"TRANSPORT_BY_EMS_UNIT","Transport by Other Agency":"OTHER_AGENCY_TRANSPORT","Patient Refused Transport":"PATIENT_REFUSED_TRANSPORT","Non-Patient Transport":"NONPATIENT_TRANSPORT","No Transport":"NO_TRANSPORT","Transported":"OTHER_AGENCY_TRANSPORT","Private Ambulance":"OTHER_AGENCY_TRANSPORT","Not Transported":"NO_TRANSPORT","Refused Treatment":"PATIENT_REFUSED_TRANSPORT","Refused Transport":"PATIENT_REFUSED_TRANSPORT","Refused Treatment/Transport":"PATIENT_REFUSED_TRANSPORT"};
     payload.medical_details=patients.map((p,i)=>{
-      // Support both the current patient form and older saved PCR/unified-report
-      // records. Older records stored care as "Yes"/"No" and the complaint as
-      // "complaint", rather than the current evaluation/chief fields.
       const legacyCare=String(p.careProvided??p.care??"").trim().toLowerCase();
       const disposition=String(p.transportDisposition||p.disposition||"");
-      const refusedTreatment=legacyCare==="no"||disposition==="Refused Treatment"||disposition==="Refused Treatment/Transport";
+      const refusedTreatment=legacyCare==="no"||/^Refused/.test(disposition);
       const evaluation=p.evaluation||p.patientCareEvaluation||
         (refusedTreatment?"Evaluated and refused care":
           legacyCare==="yes"?"Evaluated and cared for":
           legacyCare==="no"?"Evaluated, no care required":"");
-      const medical={
-        patient_care_report_id:String(p.careReport||data.rCad||incidentNumber||("JFD-P"+(i+1)))
-      };
+      const medical={patient_care_report_id:String(p.careReport||data.rCad||incidentNumber||("JFD-P"+(i+1)))};
       if(evaluation)medical.patient_care_evaluation=careMap[evaluation]||evaluation;
       const status=p.status||p.patientStatus;
       if(status)medical.patient_status=statusMap[status]||status;
@@ -2801,26 +2807,72 @@ function buildNerisPayload(data){
       return medical;
     });
   }
-  const exposures=(Array.isArray(data.exposures)?data.exposures:[]).filter(x=>x&&x.type&&x.damage);
-  if(exposures.length){
-    payload.exposure=exposures.map(x=>{
-      const item={exposure_type:x.type,exposure_damage:x.damage};
-      if(x.displacement!==undefined&&x.displacement!==""&&Number.isFinite(Number(x.displacement)))item.exposure_displaced_number=Number(x.displacement);
-      if(x.cause)item.exposure_displaced_cause=[x.cause];
+
+  const exposureRows=(Array.isArray(data.exposures)?data.exposures:[]).filter(x=>x&&x.type&&x.damage);
+  if(exposureRows.length){
+    payload.exposures=exposureRows.map(x=>{
+      const external=["EXTERNAL","EXTERNAL_EXPOSURE"].includes(String(x.type));
+      const exposureLocation=buildNerisLocation(x.location||data.rLocation,data.rLatitude,data.rLongitude);
+      const exposurePoint=exposureLocation.point||null;
+      delete exposureLocation.point;
+      const item={
+        location_detail:external?{type:"EXTERNAL_EXPOSURE",item_type:x.item_type||"OBJECT_OTHER"}:{type:"INTERNAL_EXPOSURE"},
+        location:exposureLocation,
+        damage_type:x.damage
+      };
+      if(exposurePoint)item.point=exposurePoint;
+      const displaced=Number(x.displacement);
+      if(Number.isFinite(displaced)&&displaced>0)item.displacement_count=displaced;
+      if(x.cause)item.displacement_causes=[x.cause];
       return item;
     });
   }
-  const hazardIncident=incidentTypes.some(x=>/^HAZSIT\\|/.test(String(x)));
+
+  const casualtyRows=(Array.isArray(data.casualties)?data.casualties:[]).filter(x=>x&&x.status);
+  if(casualtyRows.length){
+    const genderMap={"Male":"MALE","Female":"FEMALE","Transgender Male":"TRANSGENDER_MALE_FEMALE_TO_MALE","Transgender Female":"TRANSGENDER_FEMALE_MALE_TO_FEMALE","Other":"OTHER_GENDER_IDENTITY","Unknown":"UNKNOWN"};
+    const raceMap={"American Indian or Alaska Native":"AMERICAN_INDIAN_ALASKA_NATIVE","Asian":"ASIAN","Black or African American":"BLACK_AFRICAN_AMERICAN","Middle Eastern or North African":"MIDDLE_EASTERN_NORTH_AFRICAN","Hispanic or Latino":"HISPANIC_LATINO","Native Hawaiian or Pacific Islander":"NATIVE_HAWAIIAN_PACIFIC_ISLANDER","White":"WHITE","Other":"OTHER","Unknown":"UNKNOWN"};
+    const rescueMap={"Rescued By Firefighter":"RESCUED_BY_FIREFIGHTER","Rescued By Firefighter RIT":"RESCUED_BY_FF_RIT","Evacuation Assisted By Firefighter":"EVAC_ASSISTED_BY_FIREFIGHTER","Rescued By Non-firefighter":"RESCUED_BY_NONFIREFIGHTER","Self-Evacuation":"SELF_EVACUATION","No Rescue Needed":"NO_RESCUE_NEEDED"};
+    const removalMap={"Removal from Structure":{type:"REMOVAL_FROM_STRUCTURE"},"Disentanglement":{type:"DISENTANGLEMENT"},"Extrication":{type:"EXTRICATION"},"Other":{type:"OTHER"},"Recovery":{type:"RECOVERY"}};
+    payload.casualty_rescues=casualtyRows.map(x=>{
+      const firefighter=x.ff==="Firefighter";
+      const row={type:firefighter?"FF":"NONFF"};
+      const dob=String(x.dob||"").trim();
+      if(/^\d{2}\/\d{4}$/.test(dob))row.birth_month_year=dob;
+      if(genderMap[x.gender])row.gender=genderMap[x.gender];
+      if(raceMap[x.race])row.race=raceMap[x.race];
+      const injuryMap={"Uninjured":"UNINJURED","Injured Nonfatal":"INJURED_NONFATAL","Injured Fatal":"INJURED_FATAL"};
+      if(injuryMap[x.status])row.casualty={injury_or_noninjury:{type:injuryMap[x.status]}};
+      const rescueType=rescueMap[x.rescue];
+      if(rescueType){
+        if(["RESCUED_BY_FIREFIGHTER","RESCUED_BY_FF_RIT","EVAC_ASSISTED_BY_FIREFIGHTER"].includes(rescueType)){
+          const removal=removalMap[x.removal];
+          if(firefighter&&removal)row.rescue={ffrescue_or_nonffrescue:{type:rescueType,removal_or_nonremoval:removal}};
+        }else if(!firefighter){
+          row.rescue={ffrescue_or_nonffrescue:{type:rescueType}};
+        }
+      }
+      return row;
+    });
+  }
+
+  const hazardIncident=incidentTypes.some(x=>/^HAZSIT\|/.test(String(x)));
   if(hazardIncident){
-    const hazComplete=!!data.rHazDisposition && data.rHazEvacuated!=="";
-    if(hazComplete){
-      const haz={hazsit_disposition:data.rHazDisposition,hazsit_evacuated:Number(data.rHazEvacuated)};
-      if(data.rChemicalName)haz.chemical_name=String(data.rChemicalName).split(/[,;\\n]+/).map(x=>x.trim()).filter(Boolean);
-      if(data.rChemicalClass)haz.chemical_dot_class=String(data.rChemicalClass).split(/[,;\\n]+/).map(x=>x.trim()).filter(Boolean);
-      if(data.rChemicalRelease)haz.chemical_release_occurred=[data.rChemicalRelease==="Yes"];
+    const disposition=data.rHazDisposition||"";
+    const evacuated=String(data.rHazEvacuated??"").trim();
+    if(disposition&&evacuated!==""){
+      const haz={disposition,evacuated:Number(evacuated)};
+      const names=String(data.rChemicalName||"").split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
+      const classes=String(data.rChemicalClass||"").split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
+      const dotMap={"1":"EXPLOSIVES","CLASS 1":"EXPLOSIVES","2":"GASES","CLASS 2":"GASES","3":"FLAMMABLE_LIQUIDS","CLASS 3":"FLAMMABLE_LIQUIDS","4":"FLAMMABLE_SOLIDS","CLASS 4":"FLAMMABLE_SOLIDS","5":"OXIDIZERS","CLASS 5":"OXIDIZERS","6":"POISONS_AND_ETIOLOGIC_MATERIALS","CLASS 6":"POISONS_AND_ETIOLOGIC_MATERIALS","7":"RADIOACTIVE_MATERIALS","CLASS 7":"RADIOACTIVE_MATERIALS","8":"CORROSIVES","CLASS 8":"CORROSIVES","9":"MISCELLANEOUS_DANGEROUS_SUBSTANCES","CLASS 9":"MISCELLANEOUS_DANGEROUS_SUBSTANCES"};
+      const release=data.rChemicalRelease==="Yes";
+      if(names.length&&classes.length&&data.rChemicalRelease){
+        haz.chemicals=names.map((name,i)=>({name,dot_class:dotMap[String(classes[Math.min(i,classes.length-1)]).trim().toUpperCase()]||String(classes[Math.min(i,classes.length-1)]).trim().toUpperCase(),release_occurred:release}));
+      }
       payload.hazsit_detail=haz;
     }
   }
+
   const primaryUse=data.rPrimaryUse||"";
   const secondaryUse=data.rSecondaryUse||"";
   const parseUse=v=>{const p=String(v||"").split("||");return p.length===2?{use_type:p[0],use_subtype:p[1]}:null};
@@ -2828,21 +2880,27 @@ function buildNerisPayload(data){
   const locationUse={};
   if(usePrimary)locationUse.use_type=primaryUse;
   if(useSecondary)locationUse.secondary_use=secondaryUse;
-  if(data.rLocationInUse)locationUse.in_use={in_use:data.rLocationInUse==="Yes"};
+  if(data.rLocationInUse){
+    locationUse.in_use={in_use:data.rLocationInUse==="Yes"};
+    if(data.rUsedAsIntended==="Yes"||data.rUsedAsIntended==="No")locationUse.in_use.intended=data.rUsedAsIntended==="Yes";
+  }
   if(data.rVacancy)locationUse.vacancy_cause=data.rVacancy;
   if(Object.keys(locationUse).length)payload.base.location_use=locationUse;
-  if(data.action_taken===true||data.no_action_taken===true||data.rActionsTaken||Array.isArray(data.actions_taken)&&data.actions_taken.length){
-    const actions=Array.isArray(data.actions_taken)?data.actions_taken.filter(Boolean):[];
-    payload.actions_tactics={action_noaction:{type:actions.length?"ACTION":"NO_ACTION",...(actions.length?{actions}:{})}};
+
+  const actions=Array.isArray(data.actions_taken)?data.actions_taken.filter(Boolean):[];
+  if(actions.length)payload.actions_tactics={action_noaction:{type:"ACTION",actions}};
+  else if(data.no_action_taken===true)payload.actions_tactics={action_noaction:{type:"NOACTION",noaction_type:data.rNoActionReason||"NO_INCIDENT_FOUND"}};
+
+  const aidRecords=Array.isArray(data.aid_records)?data.aid_records:[];
+  if(aidRecords.length){
+    payload.aids=aidRecords.filter(x=>x&&x.agency&&x.type&&x.direction).map(x=>({department_neris_id:String(x.agency).trim(),aid_type:x.type,aid_direction:x.direction==="Given"?"GIVEN":"RECEIVED"}));
+  }else{
+    const departments=String(data.rAidDepartments||"").split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);
+    if(departments.length)payload.aids=departments.map(department_neris_id=>({department_neris_id,aid_type:data.rAidType||"SUPPORT_AID",aid_direction:data.rAidDirection==="Given"?"GIVEN":"RECEIVED"}));
   }
-  const aidDirection=data.rAidDirection||"";
-  const aidType=data.rAidType||"";
-  const departments=String(data.rAidDepartments||"").split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);
-  if(departments.length){
-    payload.aids=departments.map(department_neris_id=>({department_neris_id,aid_type:aidType||"SUPPORT_AID",aid_direction:aidDirection||"RECEIVED"}));
-  }
-  const nonfd=Array.isArray(data.rNonFdAid)?data.rNonFdAid:[];
-  if(nonfd.length)payload.nonfd_aids=nonfd;
+  const nonfdRecords=Array.isArray(data.nonfd_aid_records)?data.nonfd_aid_records:[];
+  if(nonfdRecords.length)payload.nonfd_aids=nonfdRecords.map(x=>x.type).filter(Boolean);
+  else if(Array.isArray(data.rNonFdAid)&&data.rNonFdAid.length)payload.nonfd_aids=data.rNonFdAid;
   return payload;
 }
 async function submitReportToNeris(data,incidentId,explicitAdminReview=false,reportId=null,cad=null){
