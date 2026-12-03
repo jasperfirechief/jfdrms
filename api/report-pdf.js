@@ -754,7 +754,7 @@ let page,y,pageNo=0;
      currentTitle="PATIENT CARE REPORT";
      section("Patient Identification");
      twoCol(["Patient",p.name],["Date of Birth",dateText(p.dob)]);
-     twoCol(["Age",p.age],["Sex",p.sex]);
+     twoCol(["Age",p.age],["Sex",firstVal(p.gender,p.sex)]);
      if(hasVal(p.address))field("Patient Address",p.address);
      if(hasVal(p.phone)||hasVal(incident.cad)||hasVal(fd.rCad))twoCol(["Patient Phone",p.phone],["Incident / CAD",firstVal(incident.cad,fd.rCad)]);
      section("Assessment / Presentation");
