@@ -1880,8 +1880,24 @@ function reportResponseUnitRow(u){
   const event=(label,key,p,required)=>'<label class="text-xs font-bold">'+label+(required?' <span class="text-red-700">Required</span>':'')+'<div class="grid grid-cols-2 gap-2 mt-1"><input data-report-unit-date="'+key+'" type="date" value="'+esc(p.date||incidentDate)+'" class="w-full border rounded p-2 font-normal"><input data-report-unit-time="'+key+'" type="text" inputmode="numeric" placeholder="HH:MM" value="'+esc(p.time||"")+'" class="w-full border rounded p-2 font-normal" '+(required?'required':'')+'></div></label>';
   const isUnassigned=apId<=-1000||u.unassigned===true;
   const unitName=u.unit_number_snapshot||u.unit_number||ap?.unit_number||"Unassigned Apparatus";
-  const crewHtml=isUnassigned?renderUnassignedCrewSelect(crew):'<div class="text-xs mt-2"><b>Crew:</b> <span data-report-crew-label>'+esc(reportCrewLabel(crew))+'</span></div>';
+  const crewHtml=isUnassigned?renderUnassignedCrewSelect(crew):'<div class="text-xs mt-2"><b>Crew:</b> <span data-report-crew-label>'+esc(reportCrewLabel(crew))+'</span> <button type="button" onclick="toggleReportCrewEditor('+apId+')" class="ml-2 border rounded px-2 py-1 font-bold">Edit Crew</button></div><div data-report-crew-editor class="hiddenx mt-2">'+renderUnassignedCrewSelect(crew)+'<button type="button" onclick="saveReportCrew('+apId+')" class="mt-2 bg-slate-800 text-white rounded px-3 py-2 text-sm font-bold">Save Crew</button></div>';
   return '<div class="report-response-unit border rounded-xl p-3 bg-white" data-report-response-selected="true" data-apparatus-id="'+apId+'" data-crew="'+esc(JSON.stringify(crew))+'" data-unassigned="'+(isUnassigned?'true':'false')+'"><div class="flex justify-between gap-3 items-start"><div><b>'+esc(unitName)+'</b><div class="text-xs text-slate-500">'+(isUnassigned?'Unassigned Apparatus':esc(u.station_snapshot||""))+'</div></div><button type="button" onclick="removeReportApparatus('+apId+')" class="text-red-600 font-bold text-sm">Remove</button></div>'+crewHtml+'<p class="text-xs font-bold text-red-700 mt-3">Military time required. Dispatch is pre-populated from CAD and remains editable.</p><div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 mt-2">'+event("Dispatch","dispatch",di,true)+event("En Route","enroute",en,false)+event("On Scene","on_scene",on,false)+event("Cancelled","cancelled",ca,false)+event("In Service","in_service",cl,false)+'</div></div>';
+}
+function toggleReportCrewEditor(apparatusId){
+  const row=document.querySelector('.report-response-unit[data-apparatus-id="'+Number(apparatusId)+'"]');
+  row?.querySelector("[data-report-crew-editor]")?.classList.toggle("hiddenx");
+}
+function saveReportCrew(apparatusId){
+  const row=document.querySelector('.report-response-unit[data-apparatus-id="'+Number(apparatusId)+'"]');
+  const editor=row?.querySelector("[data-report-crew-editor]");if(!row||!editor)return;
+  const crew=[...editor.querySelectorAll("[data-unassigned-person]:checked")].map(el=>{
+    const id=Number(el.value),role=editor.querySelector('[data-unassigned-role="'+id+'"]')?.value||"Firefighter";
+    const person=personnel.find(p=>Number(p.id)===id);
+    return {id,name:person?[person.first_name,person.last_name].filter(Boolean).join(" "):"",role,assignment_role:role};
+  });
+  row.dataset.crew=JSON.stringify(crew);
+  const label=row.querySelector("[data-report-crew-label]");if(label)label.textContent=reportCrewLabel(crew);
+  editor.classList.add("hiddenx");
 }
 function reportStaffingShift(){
   const value=String($("rShift")?.value||$("staffShift")?.value||"").trim().toUpperCase();
@@ -2618,12 +2634,10 @@ function buildNerisLocation(value,lat,lng){
 }
 function buildNerisPayload(data){
   const incidentNumber=$("reportModal")?.dataset.cad||data.rCad||data.rIncidentNumber||data.rDate||("JFD-"+Date.now());
+  // CAD dispatch time supplies all three NERIS call-level timestamps.
+  // Apparatus response times remain separate unit-response fields.
   const baseTime=nerisIso(data.rDispatch||data.rDate,new Date().toISOString());
-  const arrival=nerisIso(data.rEnroute||data.rDispatch,baseTime);
-  const answered=nerisIso(data.rOnscene||data.rEnroute||data.rDispatch,arrival);
-  const create=nerisIso(data.rDispatch||data.rDate,baseTime);
-  const times=[arrival,answered,create].sort();
-  const callArrival=times[0],callAnswered=times[1],callCreate=times[2];
+  const callArrival=baseTime,callAnswered=baseTime,callCreate=baseTime;
   const primaryType=data.rPrimaryIncidentType||data.rNerisType||data.rIncidentType||"";
   const selectedTypes=Array.isArray(data.incident_types)?data.incident_types.filter(Boolean):[];
   const incidentTypes=[primaryType,...selectedTypes.filter(x=>x!==primaryType),...(data.rSecondaryIncidentType?[data.rSecondaryIncidentType]:[])].filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i);
@@ -2639,7 +2653,7 @@ function buildNerisPayload(data){
       unable_to_dispatch:false
     };
   });
-  if(!units.length)units.push({reported_unit_id:"JFD",dispatch:callCreate,unable_to_dispatch:false});
+  // Do not fabricate a responding unit; local validation requires a real selected unit.
   const payload={
     base:{
       incident_number:String(incidentNumber),
@@ -2701,8 +2715,8 @@ function buildNerisPayload(data){
   const patients=Array.isArray(data.patients)?data.patients:[];
   if(patients.length){
     const careMap={"Evaluated and cared for":"PATIENT_EVALUATED_CARE_PROVIDED","Evaluated and refused care":"PATIENT_EVALUATED_REFUSED_CARE","Evaluated, no care required":"PATIENT_EVALUATED_NO_CARE_REQUIRED","Refused evaluation/care":"PATIENT_REFUSED_EVALUATION_CARE","Support services provided":"PATIENT_SUPPORT_SERVICES_PROVIDED","DOA":"PATIENT_DEAD_ON_ARRIVAL"};
-    const statusMap={Improved:"IMPROVED",Unchanged:"UNCHANGED",Worsened:"WORSE"};
-    const transportMap={"Transport by EMS Unit":"TRANSPORT_BY_EMS_UNIT","Transport by Other Agency":"OTHER_AGENCY_TRANSPORT","Patient Refused Transport":"PATIENT_REFUSED_TRANSPORT","Non-Patient Transport":"NONPATIENT_TRANSPORT","No Transport":"NO_TRANSPORT"};
+    const statusMap={Improved:"IMPROVED",Unchanged:"UNCHANGED","Remained the Same":"UNCHANGED",Worsened:"WORSE",Worse:"WORSE"};
+    const transportMap={"Transport by EMS Unit":"TRANSPORT_BY_EMS_UNIT","Transport by Other Agency":"OTHER_AGENCY_TRANSPORT","Patient Refused Transport":"PATIENT_REFUSED_TRANSPORT","Non-Patient Transport":"NONPATIENT_TRANSPORT","No Transport":"NO_TRANSPORT","Transported":"OTHER_AGENCY_TRANSPORT","Not Transported":"NO_TRANSPORT","Refused Treatment":"PATIENT_REFUSED_TRANSPORT","Refused Transport":"PATIENT_REFUSED_TRANSPORT","Refused Treatment/Transport":"PATIENT_REFUSED_TRANSPORT"};
     payload.medical_details=patients.map((p,i)=>{
       // Support both the current patient form and older saved PCR/unified-report
       // records. Older records stored care as "Yes"/"No" and the complaint as
@@ -3098,9 +3112,11 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
   function patientCard(p,index){
     p=p||{}; const id="p"+index;
     const careProvided=p.careProvided||"";
-    const disposition=p.transportDisposition||"";
+    const rawDisposition=p.transportDisposition||"";
+    const disposition=({"Transport by EMS Unit":"Transported","Transport by Other Agency":"Transported","Treated / No Transport":"Not Transported","Patient Refused Transport":"Refused Transport"})[rawDisposition]||rawDisposition;
+    const patientStatus=({"Unchanged":"Remained the Same","Worse":"Worsened"})[p.status]||p.status||"Remained the Same";
     const showCare=careProvided==="yes";
-    const showTransport=disposition==="Transport by EMS Unit"||disposition==="Transport by Other Agency";
+    const showTransport=disposition==="Transported";
     const showRefusal=true; // Keep refusal and guardian-signature controls visible in every PCR patient card.
     const methods=["Airway positioning","Airway suction","CPR","AED","Bleeding control","Bandaging / dressing","Splinting","Spinal precautions","Patient positioning","Glucose check","Oxygen therapy","Other BLS care"];
     const methodHtml=methods.map((x,j)=>'<label class="flex items-center gap-2 border rounded-lg p-2 bg-white text-sm"><input type="checkbox" id="'+id+'_care_'+j+'" data-care-method="'+id+'" value="'+esc(x)+'" '+((p.careMethods||[]).includes(x)?"checked":"")+' onchange="jfdSyncPatientWorkflow(\''+id+'\')"> '+esc(x)+'</label>').join("");
@@ -3109,9 +3125,10 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
     return '<article class="border-2 rounded-2xl p-4 bg-slate-50" data-patient-card="'+index+'"><div class="flex justify-between items-start gap-3"><div><h4 class="font-black text-lg">Patient '+(index+1)+'</h4><p class="text-xs text-slate-500">Document the patient from left to right. Only sections that apply will open.</p></div><button type="button" onclick="jfdRemovePatient('+index+')" class="text-red-600 font-bold">Remove</button></div>'+
       '<div class="grid md:grid-cols-3 gap-3 mt-3">'+field(id+"_name","Patient Name",p.name||"","text","md:col-span-2",true)+field(id+"_dob","DOB",p.dob||"","date")+select(id+"_gender","Sex",["Male","Female","Other","Unknown"],p.gender||"")+field(id+"_address","Address",p.address||"","text","md:col-span-3")+select(id+"_chief","Chief Complaint",["Abdominal Pain","Altered Mental Status","Behavioral / Psychiatric","Breathing Difficulty","Cardiac / Chest Pain","Diabetic / Blood Sugar Problem","Fall","Fever / Illness","Headache","Injury / Trauma","Overdose / Poisoning","Seizure","Stroke / Neurologic","Unconscious / Unresponsive","Weakness / Dizziness","Other"],p.chief||"","md:col-span-2",true)+field(id+"_chiefOther","Other Chief Complaint",p.chiefOther||"","text","md:col-span-2",false,'id="'+id+'_chiefOtherWrap" class="hiddenx"')+select(id+"_injury","Injury / Mechanism",["Fall","Motor Vehicle Crash","Pedestrian / Bicycle Crash","Assault","Laceration","Burn","Crush Injury","Gunshot / Penetrating Injury","Blunt Trauma","Other"],p.injury||"")+field(id+"_injuryOther","Other Injury / Mechanism",p.injuryOther||"","text","","false",'id="'+id+'_injuryOtherWrap" class="hiddenx"')+'</div>'+
       card("Was patient care provided?",'<div class="flex flex-wrap gap-4 md:col-span-2"><label class="flex items-center gap-2 text-sm font-bold"><input id="'+id+'_careProvidedYes" type="checkbox" '+(careProvided==="yes"?"checked":"")+' onchange="jfdSyncPatientWorkflow(\''+id+'\')"> Yes</label><label class="flex items-center gap-2 text-sm font-bold"><input id="'+id+'_careProvidedNo" type="checkbox" '+(careProvided==="no"?"checked":"")+' onchange="jfdSyncPatientWorkflow(\''+id+'\')"> No</label></div>'+
-        '<div id="'+id+'_careSection" class="'+(showCare?"":"hiddenx")+' md:col-span-2 border-t pt-3"><div class="font-black mb-2">Vitals</div><div id="'+id+'_vitals" class="space-y-2">'+vitalRows+'</div><div class="mt-3 flex flex-wrap gap-2">'+btn("+ Add Vital","jfdAddVital("+index+")")+'</div><div class="font-black mt-4 mb-2">Patient Assessment</div><div class="grid md:grid-cols-2 gap-3">'+jfdNerisSelect(id+"_status","Patient Status",[{value:"Improved",label:"Improved"},{value:"Unchanged",label:"Unchanged"},{value:"Worse",label:"Worse"}],p.status||"")+field(id+"_history","Medical History",p.history||"")+field(id+"_meds","Medications",p.meds||"")+field(id+"_allergies","Allergies",p.allergies||"")+'</div><div class="font-black mt-4 mb-2">Standard BLS Care Provided</div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">'+methodHtml+'</div></div>')+
-      card("Patient Disposition",select(id+"_transportDisposition","Disposition",["Transport by EMS Unit","Transport by Other Agency","Patient Refused Transport","Treated / No Transport","Other"],disposition,"md:col-span-2",true)+
-        '<div id="'+id+'_transportSection" class="'+(showTransport?"":"hiddenx")+' md:col-span-2 border-t pt-3"><div class="font-black mb-2">Transport / Vehicle</div><div class="grid md:grid-cols-2 gap-3"><label class="text-sm font-semibold">Transport Vehicle / Unit<select id="'+id+'_transportVehicle" class="w-full border rounded p-2 mt-1"><option value="">Select vehicle / unit...</option>'+transportOptions+'<option value="OTHER_AGENCY" '+(p.transportVehicle==="OTHER_AGENCY"?"selected":"")+'>Other agency / ambulance</option></select></label>'+field(id+"_transportAgency","Transporting Agency",p.transportAgency||"")+field(id+"_destination","Destination",p.destination||"")+field(id+"_vehicleMake","Vehicle Make",p.vehicleMake||"")+field(id+"_vehicleModel","Vehicle Model",p.vehicleModel||"")+field(id+"_vehicleYear","Vehicle Year",p.vehicleYear||"","number")+field(id+"_vehicleVin","License / VIN",p.vehicleVin||"")+field(id+"_insurance","Insurance Company",p.insurance||"")+field(id+"_policy","Policy Number",p.policy||"")+field(id+"_expiration","Insurance Expiration",p.expiration||"","date")+'</div></div>'+
+        '<div id="'+id+'_careSection" class="'+(showCare?"":"hiddenx")+' md:col-span-2 border-t pt-3"><div class="font-black mb-2">Vitals</div><div id="'+id+'_vitals" class="space-y-2">'+vitalRows+'</div><div class="mt-3 flex flex-wrap gap-2">'+btn("+ Add Vital","jfdAddVital("+index+")")+'</div><div class="font-black mt-4 mb-2">Patient Assessment</div><div class="grid md:grid-cols-2 gap-3">'+field(id+"_history","Medical History",p.history||"")+field(id+"_meds","Medications",p.meds||"")+field(id+"_allergies","Allergies",p.allergies||"")+'</div><div class="font-black mt-4 mb-2">Standard BLS Care Provided</div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">'+methodHtml+'</div></div>')+
+      card("Patient Disposition & Outcome",select(id+"_transportDisposition","Disposition",["Transported","Not Transported","Refused Treatment","Refused Transport","Refused Treatment/Transport"],disposition,"md:col-span-1",true)+
+        jfdNerisSelect(id+"_status","Patient Condition",[{value:"Remained the Same",label:"Remained the Same"},{value:"Improved",label:"Improved"},{value:"Worsened",label:"Worsened"}],patientStatus,"md:col-span-1",true)+
+        '<div id="'+id+'_transportSection" class="'+(showTransport?"":"hiddenx")+' md:col-span-2 border-t pt-3"><div class="font-black mb-2">Transport Provider</div><p class="text-sm">Private Ambulance</p><input type="hidden" id="'+id+'_transportAgency" value="Private Ambulance">'+field(id+"_destination","Destination",p.destination||"")+'</div>'+
         '<label class="block text-sm font-semibold md:col-span-2">Narrative<textarea id="'+id+'_narrative" rows="4" class="w-full border rounded p-2 mt-1">'+esc(p.narrative||p.dispositionNote||"")+'</textarea></label>'+
         (showRefusal?'<div id="'+id+'_refusalSlot">'+patientRefusalHtml(id,{...p,refusalRequired:true})+'</div>':'<div id="'+id+'_refusalSlot"></div>'))+
       '<div class="mt-4 flex flex-wrap justify-end gap-2 border-t pt-3"><button type="button" class="rounded-lg border px-4 py-2 font-bold" onclick="jfdCancelPatient('+index+')">Cancel</button><button type="button" class="rounded-lg border border-slate-300 px-4 py-2 font-bold" onclick="jfdSavePatient('+index+')">Save Patient</button><button type="button" class="rounded-lg bg-red-600 px-4 py-2 font-bold text-white" onclick="jfdAddPatientAndSave('+index+')">+ Add Patient</button></div>'+
@@ -3142,8 +3159,9 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
     const care=yes?.checked?"yes":(no?.checked?"no":"");
     const disposition=$(id+"_transportDisposition")?.value||"";
     const shouldCare=care==="yes";
-    const shouldTransport=disposition==="Transport by EMS Unit"||disposition==="Transport by Other Agency";
-    const shouldRefusal=care==="no"||disposition==="Patient Refused Transport";
+    const shouldTransport=disposition==="Transported"||disposition==="Transport by EMS Unit"||disposition==="Transport by Other Agency";
+    const shouldRefusal=care==="no"||/^Refused/.test(disposition)||disposition==="Patient Refused Transport";
+    const provider=$(id+"_transportAgency");if(shouldTransport&&provider)provider.value="Private Ambulance";
     $(id+"_careSection")?.classList.toggle("hiddenx",!shouldCare);
     $(id+"_transportSection")?.classList.toggle("hiddenx",!shouldTransport);
     const cardEl=document.querySelector('[data-patient-card="'+Number(id.slice(1))+'"]');
@@ -3242,8 +3260,8 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
       const vitals=[...cardEl.querySelectorAll("[data-vital]")].map(v=>{const x=[...v.querySelectorAll("input")];return {time:x[0]?.value||"",o2:x[1]?.value||"",pulse:x[2]?.value||"",resp:x[3]?.value||"",bp:x[4]?.value||"",pupils:x[5]?.value||""}}).filter(v=>Object.values(v).some(Boolean));
       const careMethods=[...cardEl.querySelectorAll("[data-care-method]:checked")].map(x=>x.value);
       const evaluation=careProvided==="yes"?"Evaluated and cared for":(disposition==="Patient Refused Transport"?"Evaluated and refused care":"Evaluated, no care required");
-      const transport=disposition==="Transport by EMS Unit"?"EMS Unit":disposition==="Transport by Other Agency"?"Other Agency":"No Transport";
-      return {name:g("name"),dob:g("dob"),gender:g("gender"),address:g("address"),chief:g("chief"),chiefOther:g("chiefOther"),injury:g("injury"),injuryOther:g("injuryOther"),careProvided,careMethods,evaluation,status:g("status")||"Unchanged",transport,transportDisposition,transportVehicle:g("transportVehicle"),transportAgency:g("transportAgency"),destination:g("destination"),vehicleMake:g("vehicleMake"),vehicleModel:g("vehicleModel"),vehicleYear:g("vehicleYear"),vehicleVin:g("vehicleVin"),insurance:g("insurance"),policy:g("policy"),expiration:g("expiration"),witnessName:g("witnessName"),witnessSignatureText:g("witnessSignatureText"),signature,witnessSignature:witnessCanvas?.toDataURL("image/png")||"",minorRefusal:c("minorRefusal"),refusalSigner:g("refusalSigner"),guardianRelationship:g("guardianRelationship"),minorPatients,vitals,history:g("history"),meds:g("meds"),allergies:g("allergies"),narrative:g("narrative"),equipment:g("equipment")};
+      const transport=disposition==="Transported"?"Private Ambulance":disposition==="Transport by EMS Unit"?"EMS Unit":disposition==="Transport by Other Agency"?"Other Agency":"No Transport";
+      return {name:g("name"),dob:g("dob"),gender:g("gender"),address:g("address"),chief:g("chief"),chiefOther:g("chiefOther"),injury:g("injury"),injuryOther:g("injuryOther"),careProvided,careMethods,evaluation,status:g("status")||"Remained the Same",transport,transportDisposition,transportVehicle:g("transportVehicle"),transportAgency:disposition==="Transported"?"Private Ambulance":g("transportAgency"),destination:g("destination"),vehicleMake:g("vehicleMake"),vehicleModel:g("vehicleModel"),vehicleYear:g("vehicleYear"),vehicleVin:g("vehicleVin"),insurance:g("insurance"),policy:g("policy"),expiration:g("expiration"),witnessName:g("witnessName"),witnessSignatureText:g("witnessSignatureText"),signature,witnessSignature:witnessCanvas?.toDataURL("image/png")||"",minorRefusal:c("minorRefusal"),refusalSigner:g("refusalSigner"),guardianRelationship:g("guardianRelationship"),minorPatients,vitals,history:g("history"),meds:g("meds"),allergies:g("allergies"),narrative:g("narrative"),equipment:g("equipment")};
     });
   }
   const NERIS_INVESTIGATION_TYPES=[{"value":"INVESTIGATED_ON_SCENE_RESOURCE","label":"Investigated By On-Scene Operational Resources"},{"value":"INVESTIGATED_BY_ARSON_FIRE_INVESTIGATOR","label":"Investigated By Formal Arson / Fire Investigator"},{"value":"INVESTIGATED_BY_OUTSIDE_AGENCY","label":"Investigated By Outside Fire Agency"},{"value":"INVESTIGATED_BY_STATE_FIRE_MARSHAL","label":"Investigated By State Fire Marshal"},{"value":"INVESTIGATED_BY_INSURANCE","label":"Investigated By Insurance"},{"value":"INVESTIGATED_BY_NONFIRE_LAW_ENFORCEMENT","label":"Investigated By Law Enforcement (Nonfire)"},{"value":"INVESTIGATED_BY_OTHER","label":"Investigated By Other"}];
