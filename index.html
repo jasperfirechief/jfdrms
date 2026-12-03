@@ -1439,7 +1439,7 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   const patientRows=all.flatMap(x=>Array.isArray(x.patients)?x.patients:[]);
   if(patientRows.some(x=>x&&!(x.evaluation||x.patientCareEvaluation||x.careProvided==="yes"||x.careProvided==="no")))errors.push("Select Care Provided? for each patient so the required NERIS patient-care evaluation can be mapped.");
   const casualtyBirths=all.flatMap(x=>Array.isArray(x.casualties)?x.casualties:[]);
-  if(casualtyBirths.some(x=>x&&x.dob&&!/^\\d{2}\\/\\d{4}$/.test(String(x.dob).trim())))errors.push("Enter casualty birth month and year in MM/YYYY format.");
+  if(casualtyBirths.some(x=>x&&x.dob&&!/^\d{2}\/\d{4}$/.test(String(x.dob).trim())))errors.push("Enter casualty birth month and year in MM/YYYY format.");
   const actionRows=all.flatMap(x=>Array.isArray(x.actions_taken)?x.actions_taken:[]);
   if(all.some(x=>x.action_taken===true)&&actionRows.length===0)errors.push("Select at least one action taken, or choose No Action Taken.");
   if(all.some(x=>x.no_action_taken===true&&!x.rNoActionReason))errors.push("Select a No Action Reason.");
