@@ -1375,11 +1375,9 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   if(!incidentNumber)errors.push("Incident Number is required for NERIS review.");
   if(!dispatchNumber)errors.push("Dispatch Incident Number is required for NERIS review.");
   if(!location)errors.push("Incident location is required for NERIS review.");
-  const ca=all.map(x=>x.rCallArrival).find(Boolean)||i.call_arrival||i.dispatch_time;
-  const an=all.map(x=>x.rCallAnswered).find(Boolean)||i.call_answered||i.dispatch_time;
-  const cc=all.map(x=>x.rCallCreate).find(Boolean)||i.call_create||i.dispatch_time;
-  if(!ca||!an||!cc)errors.push("Call Arrival, Call Answered, and Call Create are required.");
-  else if(new Date(ca)>new Date(an)||new Date(an)>new Date(cc))errors.push("Call times must be Call Arrival ≤ Call Answered ≤ Call Create.");
+  const dispatchSource=all.find(x=>x.rDispatch||x.dispatch_time)||{};
+  const cadDispatch=nerisCadDispatchTimestamp({...dispatchSource,dispatch_time:dispatchSource.rDispatch||dispatchSource.dispatch_time||i.dispatch_time,rDate:dispatchSource.rDate||i.dispatch_time});
+  if(!cadDispatch)errors.push("CAD dispatch time is required to populate NERIS Call Arrival, Call Answered, and Call Create.");
   const unified=all.filter(x=>x.rUnifiedIncidentReport===true||x.sandboxRecord);
   const validationSource=unified.length?unified:all;
   if(unified.length){
@@ -2679,6 +2677,14 @@ function collectReportFormData(){
   return data;
 }
 function nerisIso(v,fallback){const iso=jfdCentralIso(v);return iso||fallback;}
+function nerisCadDispatchTimestamp(data){
+  const raw=String(data?.rDispatch||data?.dispatch_time||"").trim();
+  if(/^\d{4}-\d{2}-\d{2}T/.test(raw))return jfdCentralIso(raw)||null;
+  const date=String(data?.rDate||data?.incident_date||data?.dispatch_time||"").slice(0,10);
+  const clock=(raw.match(/(?:^|T|\s)(\d{1,2}:\d{2})(?::\d{2})?/)||[])[1]||"";
+  if(date&&clock)return jfdCentralIso(date+"T"+clock)||null;
+  return null;
+}
 function buildNerisLocation(value,lat,lng){
   const raw=String(value||"").trim();
   const m=raw.match(/^([0-9]+)\\s+(.+)$/);
@@ -2693,7 +2699,7 @@ function buildNerisPayload(data){
   const incidentNumber=$("reportModal")?.dataset.cad||data.rCad||data.rIncidentNumber||data.rDate||("JFD-"+Date.now());
   // CAD dispatch time supplies all three NERIS call-level timestamps.
   // Apparatus response times remain separate unit-response fields.
-  const baseTime=nerisIso(data.rCallArrival||data.rDispatch||data.rDate,new Date().toISOString());
+  const baseTime=nerisCadDispatchTimestamp(data);
   const callArrival=baseTime,callAnswered=baseTime,callCreate=baseTime;
   const primaryType=data.rPrimaryIncidentType||data.rNerisType||data.rIncidentType||"";
   const selectedTypes=Array.isArray(data.incident_types)?data.incident_types.filter(Boolean):[];
