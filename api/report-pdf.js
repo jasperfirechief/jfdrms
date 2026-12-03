@@ -692,14 +692,18 @@ let page,y,pageNo=0;
    for(let i=0;i<patients.length;i++){
      const p=patients[i]||{};
      const careValue=String(p.care??p.careProvided??p.evaluation??"").trim().toLowerCase();
-     const hasSignedRefusal=!!(p.signature||p.signatureName||p.patientSignatureName) && !!(p.risksExplained||p.refusedCare||p.refusedTransport||p.refusal||p.refusalType||careValue==="no"||careValue==="false");
-     const isRefusal=!!(p.refusedCare||p.refusedTransport||p.minorRefusal||p.refusal||p.refusalType||careValue==="no"||careValue==="false"||hasSignedRefusal);
-     const refusalType=p.refusalType||[p.refusedCare?"Refused Care":"",p.refusedTransport?"Refused Transport":"",p.minorRefusal?"Minor Refusal":"",(!p.refusedCare&&!p.refusedTransport&&!p.minorRefusal&&(careValue==="no"||careValue==="false"))?"Care declined / not provided":""].filter(Boolean).join(", ")||"Patient Refusal";
+     const dispositionValue=String(p.transportDisposition||p.transport||p.disposition||"").trim().toLowerCase();
+     const refusedByDisposition=/^refused/.test(dispositionValue);
+     const hasSignedRefusal=!!(p.signature||p.signatureName||p.patientSignatureName) && !!(p.risksExplained||p.refusedCare||p.refusedTransport||p.refusal||p.refusalType||careValue==="no"||careValue==="false"||refusedByDisposition);
+     const isRefusal=!!(p.refusedCare||p.refusedTransport||p.minorRefusal||p.refusal||p.refusalType||careValue==="no"||careValue==="false"||refusedByDisposition||hasSignedRefusal);
+     const refusalType=p.refusalType||(dispositionValue==="refused treatment/transport"?"Refused Treatment and Transport":[p.refusedCare?"Refused Care":"",p.refusedTransport?"Refused Transport":"",p.minorRefusal?"Minor Refusal":"",(!p.refusedCare&&!p.refusedTransport&&!p.minorRefusal&&(careValue==="no"||careValue==="false"))?"Care declined / not provided":""].filter(Boolean).join(", ")||"Patient Refusal");
      currentTitle="PATIENT CARE REPORT";newPage(currentTitle);
      section("Patient Care / Disposition Summary");
      twoCol(["Incident / CAD",firstVal(incident.cad,fd.rCad)],["Incident Date",dateText(firstVal(fd.rDate,incident.dispatch_time))]);
      field("Incident Location",firstVal(fd.rLocation,incident.location));
      twoCol(["Response Unit",firstVal(p.vehicle,p.assignedVehicle,p.unit,fd.responding_unit)],["Disposition",firstVal(p.transportDisposition,p.transport,p.disposition)]);
+     const patientCondition=firstVal(p.status,p.patientStatus);
+     if(hasVal(patientCondition))field("Patient Condition",({"Unchanged":"Remained the Same","Worse":"Worsened"})[patientCondition]||patientCondition);
      if(hasVal(p.transportAgency)||hasVal(p.transportUnit)||hasVal(p.vehicle)||hasVal(p.destination))twoCol(["Transport Agency / Unit",firstVal(p.transportAgency,p.transportUnit,p.vehicle)],["Destination",p.destination]);
      if(hasVal(p.chief)||hasVal(p.complaint))field("Chief Complaint / Reason for Response",firstVal(p.chief,p.complaint));
 
@@ -707,7 +711,6 @@ let page,y,pageNo=0;
        section("Patient Refusal / Release");
        field("Refusal Type",refusalType);
        if(hasVal(p.recommendedCare)||hasVal(p.refusalRecommendations)||hasVal(p.refusedServices))field("Recommended Care / Transport",firstVal(p.recommendedCare,p.refusalRecommendations,p.refusedServices));
-       if(hasVal(p.witnessName)||hasVal(p.refusalWitness))field("Witness",firstVal(p.witnessName,p.refusalWitness));
        if(p.signatureRefused||p.patientRefusedSignature)field("Signature Status","Patient / representative declined to sign.");
        // Keep the approved refusal disclaimer and signature together as one readable block.
        const refusalDisclaimer="Patient/Guardian was advised of the risks of refusing medical evaluation, treatment, and/or transport to a medical facility.";
@@ -799,8 +802,8 @@ let page,y,pageNo=0;
        }
      }
      if(hasVal(p.medicalHistory)||hasVal(p.history))field("Medical History",firstVal(p.medicalHistory,p.history));
-     if(hasVal(p.medications)||hasVal(p.meds))field("Medications",firstVal(p.medications,p.meds));
-     if(hasVal(p.allergies))field("Allergies",p.allergies);
+     if(hasVal(p.medications)||hasVal(p.meds))field("Current Medications",firstVal(p.medications,p.meds));
+     if(hasVal(p.allergies))field("Medical Allergies",p.allergies);
      const care=Array.isArray(p.methodsOfCare)?p.methodsOfCare:Array.isArray(p.careMethods)?p.careMethods:Array.isArray(p.methods)?p.methods:[];
      if(care.length||hasVal(p.oxygen)||hasVal(p.oxygenMethod)||hasVal(p.medicationsAdministered)||hasVal(p.medicationsGiven)||hasVal(p.interventions)||hasVal(p.procedures)||hasVal(p.patientResponse)||hasVal(p.responseToTreatment)){
        section("Treatment / Interventions");
