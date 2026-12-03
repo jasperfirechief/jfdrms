@@ -1396,7 +1396,7 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
       if(!t.in_service)errors.push((unit.unit_number||"Responding apparatus")+": in-service time is required.");
     }
   });
-  if(!finalFire&&!finalMedical)errors.push("Select an applicable incident type. NERIS requires at least one incident type.");
+  if(!typeText.trim())errors.push("Select at least one applicable NERIS incident type.");
   const fireSource=[...all].reverse().find(x=>x.rFireLoc)||{};
   const selectedIncidentTypes=all.flatMap(x=>[x.rPrimaryIncidentType,x.rSecondaryIncidentType,x.rIncidentType,x.rIncidentTypes,x.incident_types].filter(Boolean).flatMap(v=>Array.isArray(v)?v:[v])).map(String);
   const hasStructureFire=selectedIncidentTypes.some(x=>/STRUCTURE_FIRE|STRUCTURAL_INVOLVEMENT|ROOM_AND_CONTENTS_FIRE|CONFINED_COOKING_APPLIANCE_FIRE|CHIMNEY_FIRE/.test(x));
