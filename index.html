@@ -1440,7 +1440,21 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   if(patientRows.some(x=>x&&!(x.evaluation||x.patientCareEvaluation||x.careProvided==="yes"||x.careProvided==="no")))errors.push("Select Care Provided? for each patient so the required NERIS patient-care evaluation can be mapped.");
   const casualtyBirths=all.flatMap(x=>Array.isArray(x.casualties)?x.casualties:[]);
   if(casualtyBirths.some(x=>x&&x.dob&&!/^\d{2}\/\d{4}$/.test(String(x.dob).trim())))errors.push("Enter casualty birth month and year in MM/YYYY format.");
+  const invalidIncidentTypes=selectedIncidentTypes.filter(x=>!NERIS_INCIDENT_TYPES.some(o=>o.value===x));
+  if(invalidIncidentTypes.length)errors.push("Replace outdated incident-type selections with a current NERIS incident type.");
+  const locationUseValues=all.flatMap(x=>[x.rPrimaryUse,x.rSecondaryUse].filter(Boolean));
+  if(locationUseValues.some(x=>!NERIS_LOCATION_USES.some(o=>o.value===x)))errors.push("Replace outdated primary or secondary location-use selections with a current NERIS value.");
+  const locationTypeValues=all.map(x=>x.rLocationType).filter(Boolean);
+  if(locationTypeValues.some(x=>!NERIS_LOCATION_TYPES.some(o=>o.value===x)))errors.push("Select a current NERIS location type.");
+  const vacancyValues=all.map(x=>x.rVacancy).filter(Boolean);
+  if(vacancyValues.some(x=>!NERIS_VACANCY_TYPES.some(o=>o.value===x)))errors.push("Select a current NERIS vacancy reason.");
+  const nonfdRows=all.flatMap(x=>Array.isArray(x.nonfd_aid_records)?x.nonfd_aid_records:[]);
+  if(nonfdRows.some(x=>x&&!NERIS_NONFD_AID_TYPES.some(o=>o.value===x.type)))errors.push("Select a valid NERIS non-fire-department aid type for each entry.");
+  const hazardRows=all.flatMap(x=>Array.isArray(x.hazards)?x.hazards:[]);
+  if(hazardRows.some(x=>x&&x.type==="Electrical Hazard"&&!NERIS_ELECTRIC_HAZARD_TYPES.some(o=>o.value===x.electrical_type)))errors.push("Select the NERIS electrical / battery hazard type.");
+  if(hazardRows.some(x=>x&&x.type==="Power Generation"&&!NERIS_POWERGEN_TYPES.some(o=>o.value===x.powergen_type)))errors.push("Select the NERIS power-generation hazard type.");
   const actionRows=all.flatMap(x=>Array.isArray(x.actions_taken)?x.actions_taken:[]);
+  if(actionRows.some(x=>!NERIS_ACTION_TACTICS.some(o=>o.value===x)))errors.push("Replace outdated action selections with a current NERIS action / tactic.");
   if(all.some(x=>x.action_taken===true)&&actionRows.length===0)errors.push("Select at least one action taken, or choose No Action Taken.");
   if(all.some(x=>x.no_action_taken===true&&!x.rNoActionReason))errors.push("Select a No Action Reason.");
   // The live NERIS validation endpoint remains the final schema/business-rule gate.
