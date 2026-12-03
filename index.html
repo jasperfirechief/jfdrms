@@ -2805,7 +2805,7 @@ function buildNerisPayload(data){
       const transport=p.transportDisposition||p.transport_disposition||p.transport;
       if(transport)medical.transport_disposition=transportMap[transport]||transport;
       return medical;
-    });
+    }).filter(m=>!!m.patient_care_evaluation);
   }
 
   const exposureRows=(Array.isArray(data.exposures)?data.exposures:[]).filter(x=>x&&x.type&&x.damage);
@@ -2828,7 +2828,7 @@ function buildNerisPayload(data){
     });
   }
 
-  const casualtyRows=(Array.isArray(data.casualties)?data.casualties:[]).filter(x=>x&&x.status);
+  const casualtyRows=(Array.isArray(data.casualties)?data.casualties:[]).filter(x=>x&&(x.status||x.rescue));
   if(casualtyRows.length){
     const genderMap={"Male":"MALE","Female":"FEMALE","Transgender Male":"TRANSGENDER_MALE_FEMALE_TO_MALE","Transgender Female":"TRANSGENDER_FEMALE_MALE_TO_FEMALE","Other":"OTHER_GENDER_IDENTITY","Unknown":"UNKNOWN"};
     const raceMap={"American Indian or Alaska Native":"AMERICAN_INDIAN_ALASKA_NATIVE","Asian":"ASIAN","Black or African American":"BLACK_AFRICAN_AMERICAN","Middle Eastern or North African":"MIDDLE_EASTERN_NORTH_AFRICAN","Hispanic or Latino":"HISPANIC_LATINO","Native Hawaiian or Pacific Islander":"NATIVE_HAWAIIAN_PACIFIC_ISLANDER","White":"WHITE","Other":"OTHER","Unknown":"UNKNOWN"};
@@ -2847,7 +2847,7 @@ function buildNerisPayload(data){
       if(rescueType){
         if(["RESCUED_BY_FIREFIGHTER","RESCUED_BY_FF_RIT","EVAC_ASSISTED_BY_FIREFIGHTER"].includes(rescueType)){
           const removal=removalMap[x.removal];
-          if(firefighter&&removal)row.rescue={ffrescue_or_nonffrescue:{type:rescueType,removal_or_nonremoval:removal}};
+          if(removal)row.rescue={ffrescue_or_nonffrescue:{type:rescueType,removal_or_nonremoval:removal}};
         }else if(!firefighter){
           row.rescue={ffrescue_or_nonffrescue:{type:rescueType}};
         }
@@ -2867,7 +2867,8 @@ function buildNerisPayload(data){
       const dotMap={"1":"EXPLOSIVES","CLASS 1":"EXPLOSIVES","2":"GASES","CLASS 2":"GASES","3":"FLAMMABLE_LIQUIDS","CLASS 3":"FLAMMABLE_LIQUIDS","4":"FLAMMABLE_SOLIDS","CLASS 4":"FLAMMABLE_SOLIDS","5":"OXIDIZERS","CLASS 5":"OXIDIZERS","6":"POISONS_AND_ETIOLOGIC_MATERIALS","CLASS 6":"POISONS_AND_ETIOLOGIC_MATERIALS","7":"RADIOACTIVE_MATERIALS","CLASS 7":"RADIOACTIVE_MATERIALS","8":"CORROSIVES","CLASS 8":"CORROSIVES","9":"MISCELLANEOUS_DANGEROUS_SUBSTANCES","CLASS 9":"MISCELLANEOUS_DANGEROUS_SUBSTANCES"};
       const release=data.rChemicalRelease==="Yes";
       if(names.length&&classes.length&&data.rChemicalRelease){
-        haz.chemicals=names.map((name,i)=>({name,dot_class:dotMap[String(classes[Math.min(i,classes.length-1)]).trim().toUpperCase()]||String(classes[Math.min(i,classes.length-1)]).trim().toUpperCase(),release_occurred:release}));
+        const mapped=names.map((name,i)=>({name,dot_class:dotMap[String(classes[Math.min(i,classes.length-1)]).trim().toUpperCase()],release_occurred:release}));
+        if(mapped.every(x=>!!x.dot_class))haz.chemicals=mapped;
       }
       payload.hazsit_detail=haz;
     }
@@ -2893,10 +2894,10 @@ function buildNerisPayload(data){
 
   const aidRecords=Array.isArray(data.aid_records)?data.aid_records:[];
   if(aidRecords.length){
-    payload.aids=aidRecords.filter(x=>x&&x.agency&&x.type&&x.direction).map(x=>({department_neris_id:String(x.agency).trim(),aid_type:x.type,aid_direction:x.direction==="Given"?"GIVEN":"RECEIVED"}));
+    payload.aids=aidRecords.filter(x=>x&&/^F[DM]\d{8}$/.test(String(x.agency||"").trim())&&x.type&&x.direction).map(x=>({department_neris_id:String(x.agency).trim(),aid_type:x.type,aid_direction:x.direction==="Given"?"GIVEN":"RECEIVED"}));
   }else{
     const departments=String(data.rAidDepartments||"").split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);
-    if(departments.length)payload.aids=departments.map(department_neris_id=>({department_neris_id,aid_type:data.rAidType||"SUPPORT_AID",aid_direction:data.rAidDirection==="Given"?"GIVEN":"RECEIVED"}));
+    if(departments.length)payload.aids=departments.filter(x=>/^F[DM]\d{8}$/.test(x)).map(department_neris_id=>({department_neris_id,aid_type:data.rAidType||"SUPPORT_AID",aid_direction:data.rAidDirection==="Given"?"GIVEN":"RECEIVED"}));
   }
   const nonfdRecords=Array.isArray(data.nonfd_aid_records)?data.nonfd_aid_records:[];
   if(nonfdRecords.length)payload.nonfd_aids=nonfdRecords.map(x=>x.type).filter(Boolean);
@@ -3517,7 +3518,7 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
         return '<div class="border rounded-lg p-3 mb-2"><div class="flex justify-between items-center mb-2"><b>'+title+' '+(i+1)+'</b><button type="button" onclick="jfdRemoveAid(\''+kind+'\','+i+')" class="text-red-600 font-bold">Remove</button></div><div class="grid md:grid-cols-3 gap-2">'+
           '<label class="text-sm font-semibold">Direction<select data-jfd-aid-field="direction" data-jfd-aid-kind="'+kind+'" data-jfd-aid-index="'+i+'" class="w-full border rounded-lg p-2 mt-1 bg-white">'+options([{value:"Given",label:"Given"},{value:"Received",label:"Received"}],x.direction)+'</select></label>'+
           '<label class="text-sm font-semibold">Aid Type<select data-jfd-aid-field="type" data-jfd-aid-kind="'+kind+'" data-jfd-aid-index="'+i+'" class="w-full border rounded-lg p-2 mt-1 bg-white">'+options(types,x.type)+'</select></label>'+
-          '<label class="text-sm font-semibold">Agency<input data-jfd-aid-field="agency" data-jfd-aid-kind="'+kind+'" data-jfd-aid-index="'+i+'" value="'+esc(x.agency||"")+'" class="w-full border rounded-lg p-2 mt-1 bg-white"></label></div></div>';
+          '<label class="text-sm font-semibold">Agency NERIS ID<input data-jfd-aid-field="agency" data-jfd-aid-kind="'+kind+'" data-jfd-aid-index="'+i+'" value="'+esc(x.agency||"")+'" class="w-full border rounded-lg p-2 mt-1 bg-white"></label></div></div>';
       }).join("");
       box.querySelectorAll("[data-jfd-aid-field]").forEach(el=>{
         const sync=()=>{const row=(window.jfdAids[el.dataset.jfdAidKind]||[])[Number(el.dataset.jfdAidIndex)];if(row)row[el.dataset.jfdAidField]=el.value;};
