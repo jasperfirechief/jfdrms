@@ -123,7 +123,7 @@ function comboOptions(inp){const dl=$(inp.dataset.comboList);if(!dl)return[];ret
 function comboSet(inp,value,label){inp.value=label??value??'';if(value){inp.dataset.comboValue=value}else{delete inp.dataset.comboValue}}
 function comboValue(inp){return inp?.dataset?.comboValue||''}
 function comboIsValid(inp){const dl=$(inp?.dataset?.comboList||'');if(!dl)return true;const q=String(inp.value||'').trim().toLowerCase();return comboOptions(inp).some(o=>String(o.value).toLowerCase()===q||o.label.toLowerCase()===q)}
-function normalizeJfd24HourTime(value){const s=String(value??"").trim();if(!s)return "";let m=s.match(/^(\\d{1,2}):(\\d{2})$/);if(!m)m=s.match(/^(\\d{1,2})(\\d{2})$/);if(!m)return null;const h=Number(m[1]),min=Number(m[2]);if(h<0||h>23||min<0||min>59)return null;return String(h).padStart(2,"0")+":"+String(min).padStart(2,"0")} 
+function normalizeJfd24HourTime(value){const s=String(value??"").trim();if(!s)return "";let m=s.match(/^(\d{1,2}):(\d{2})$/);if(!m)m=s.match(/^(\d{1,2})(\d{2})$/);if(!m)return null;const h=Number(m[1]),min=Number(m[2]);if(h<0||h>23||min<0||min>59)return null;return String(h).padStart(2,"0")+":"+String(min).padStart(2,"0")} 
 function bindJfd24HourTimeInputs(root=document){root.querySelectorAll('input[placeholder="HH:MM"],input[data-vital="time"]').forEach(input=>{if(input.dataset.jfd24Bound==="1")return;input.dataset.jfd24Bound="1";input.setAttribute("aria-label",(input.getAttribute("aria-label")||input.closest(".field")?.querySelector("label")?.textContent||"Time")+" (24-hour HH:MM)");input.addEventListener("input",()=>{const v=normalizeJfd24HourTime(input.value);input.setCustomValidity(input.value.trim()&&v===null?"Enter time in 24-hour HH:MM format, e.g. 17:45.":"")});input.addEventListener("blur",()=>{const v=normalizeJfd24HourTime(input.value);if(v!==null){input.value=v;input.setCustomValidity("")}else if(input.value.trim())input.setCustomValidity("Enter time in 24-hour HH:MM format, e.g. 17:45.")})})}
 function initCombos(root=document){
  root.querySelectorAll('input[data-combo-list]').forEach(inp=>{
@@ -313,7 +313,7 @@ function closeCancelledEnRoute(){ $("cancelledEnRouteModal")?.classList.remove("
 async function verifyCancelledEnRoute(){
  const dispatch=String($("dispatch")?.value||"").trim(),cancelled=String($("cancelledEnRouteTime")?.value||"").trim(),reason=String($("cancelledEnRouteReason")?.value||"").trim();
  if(!dispatch)return alert("The call / dispatch time is required before cancelling en route.");
- if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(cancelled))return alert("Enter the cancelled time in 24-hour HH:MM format.");
+ if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(cancelled))return alert("Enter the cancelled time in 24-hour HH:MM format.");
  const mins=v=>{const p=v.split(":").map(Number);return p[0]*60+p[1]};
  if(mins(cancelled)<mins(dispatch))return alert("Cancelled time must be the same as or later than the call / dispatch time.");
  if(!reason)return alert("Enter the reason for cancellation.");
