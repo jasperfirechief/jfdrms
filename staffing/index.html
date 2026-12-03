@@ -49,7 +49,7 @@ async function loadMonth(){
  const y=cursor.getFullYear(),m=cursor.getMonth(),first=new Date(y,m,1),days=new Date(y,m+1,0).getDate(),from=localDate(first),to=localDate(new Date(y,m,days));
  $("monthTitle").textContent=first.toLocaleDateString("en-US",{month:"long",year:"numeric"});
  $("calendar").innerHTML='<div class="col-span-7 p-3 text-sm text-slate-500">Loading calendar…</div>';
- const staff=await db.from("daily_staffing").select("staffing_id,staffing_date,shift,completed_at,completed_by_name").gte("staffing_date",from).lte("staffing_date",to);
+ const staff=await db.from("daily_staffing").select("staffing_id,staffing_date,shift").gte("staffing_date",from).lte("staffing_date",to);
  if(staff.error)throw staff.error;
  monthRecords=staff.data||[];
  const byDate=new Map(monthRecords.map(x=>[String(x.staffing_date).slice(0,10),x]));
@@ -57,7 +57,7 @@ async function loadMonth(){
  for(let i=0;i<first.getDay();i++)cells.push('<div class="day rounded-lg bg-slate-50"></div>');
  for(let d=1;d<=days;d++){
   const key=localDate(new Date(y,m,d)),sh=shiftFor(key),s=byDate.get(key);
-  cells.push('<button data-date="'+key+'" class="day relative overflow-hidden text-left border rounded-lg p-2 '+(key===selected?'selected ':'')+(key===localDate(new Date())?'today ':'')+'"><span class="absolute top-0 right-0 w-6 h-6" style="background:'+shiftColor(sh)+';clip-path:polygon(0 0,100% 0,100% 100%)"></span><span class="absolute top-1 right-1 text-white text-[9px] font-black">'+sh+'</span><b class="text-sm">'+d+'</b>'+(isKelley(key)?'<span class="absolute left-0 right-0 top-1/2 h-1.5 bg-yellow-400"></span>':'')+(s?(s.completed_at?'<span class="block text-[10px] text-green-700 mt-2 font-bold">Completed ✓</span>':'<span class="block text-[10px] text-blue-800 mt-2 font-bold">Staffing saved</span>'):'')+'</button>');
+  cells.push('<button data-date="'+key+'" class="day relative overflow-hidden text-left border rounded-lg p-2 '+(key===selected?'selected ':'')+(key===localDate(new Date())?'today ':'')+'"><span class="absolute top-0 right-0 w-6 h-6" style="background:'+shiftColor(sh)+';clip-path:polygon(0 0,100% 0,100% 100%)"></span><span class="absolute top-1 right-1 text-white text-[9px] font-black">'+sh+'</span><b class="text-sm">'+d+'</b>'+(isKelley(key)?'<span class="absolute left-0 right-0 top-1/2 h-1.5 bg-yellow-400"></span>':'')+(s?'<span class="block text-[10px] text-blue-800 mt-2 font-bold">Staffing saved</span>':'')+'</button>');
  }
  $("calendar").innerHTML=cells.join("");
  $("calendar").querySelectorAll("[data-date]").forEach(b=>b.onclick=()=>selectDate(b.dataset.date));
@@ -67,7 +67,7 @@ async function selectDate(date){selected=date;$("rosterDate").value=date;$("rost
 function timeLabel(v){const s=String(v||"").slice(0,5);if(!/^\d\d:\d\d$/.test(s))return s;const [h,m]=s.split(":").map(Number);return (h%12||12)+":"+m.toString().padStart(2,"0")+" "+(h>=12?"PM":"AM")}
 async function loadDetails(){
  const shift=$("rosterDate").value===selected?$("rosterShift").value:shiftFor(selected);
- const r=await db.from("daily_staffing").select("staffing_id,completed_at,completed_by_name").eq("staffing_date",selected).eq("shift",shift).maybeSingle();
+ const r=await db.from("daily_staffing").select("staffing_id").eq("staffing_date",selected).eq("shift",shift).maybeSingle();
  if(r.error)throw r.error;
  let regular='<p class="text-sm text-slate-500">No regular shift staffing saved for this date.</p>';
  if(r.data){
