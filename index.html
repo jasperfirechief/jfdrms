@@ -1424,9 +1424,17 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   const exposureRows=all.flatMap(x=>Array.isArray(x.exposures)?x.exposures:[]);
   if(exposureRows.some(x=>x&&["EXTERNAL","EXTERNAL_EXPOSURE"].includes(String(x.type))&&!x.item_type))errors.push("Select the external property type for each external exposure.");
   const casualtyRows=all.flatMap(x=>Array.isArray(x.casualties)?x.casualties:[]);
-  if(casualtyRows.some(x=>x&&x.ff==="Firefighter"&&["Rescued By Firefighter","Rescued By Firefighter RIT","Evacuation Assisted By Firefighter"].includes(x.rescue)&&!x.removal))errors.push("Select the removal type for each firefighter-performed rescue.");
+  if(casualtyRows.some(x=>x&&["Rescued By Firefighter","Rescued By Firefighter RIT","Evacuation Assisted By Firefighter"].includes(x.rescue)&&!x.removal))errors.push("Select the removal type for each firefighter-performed rescue.");
   const aidRows=all.flatMap(x=>Array.isArray(x.aid_records)?x.aid_records:[]);
-  if(aidRows.some(x=>x&&x.agency&&!/^F[DM]\\d{8}$/.test(String(x.agency).trim())))errors.push("Mutual-aid agencies must use their NERIS department ID (FD######## or FM########).");
+  if(aidRows.some(x=>x&&(!x.agency||!/^F[DM]\d{8}$/.test(String(x.agency).trim())||!x.type||!x.direction)))errors.push("Complete each mutual-aid record with a valid NERIS agency ID, aid type, and direction.");
+  const hazmatSource=[...all].reverse().find(x=>x.rHazDisposition||x.rHazEvacuated!==undefined)||{};
+  if(selectedIncidentTypes.some(x=>/^HAZSIT\|/.test(x))){
+    if(!hazmatSource.rHazDisposition)errors.push("Hazardous Situation Disposition is required for HazSit incidents.");
+    if(String(hazmatSource.rHazEvacuated??"").trim()==="")errors.push("People Evacuated is required for HazSit incidents (enter 0 if none).");
+    const chemNames=String(hazmatSource.rChemicalName||"").split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
+    const chemClasses=String(hazmatSource.rChemicalClass||"").split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
+    if(chemNames.length&&(!chemClasses.length||!hazmatSource.rChemicalRelease))errors.push("Complete the DOT class and release status for each reported chemical.");
+  }
   const patientRows=all.flatMap(x=>Array.isArray(x.patients)?x.patients:[]);
   if(patientRows.some(x=>x&&!(x.evaluation||x.patientCareEvaluation||x.careProvided==="yes"||x.careProvided==="no")))errors.push("Select Care Provided? for each patient so the required NERIS patient-care evaluation can be mapped.");
   const actionRows=all.flatMap(x=>Array.isArray(x.actions_taken)?x.actions_taken:[]);
