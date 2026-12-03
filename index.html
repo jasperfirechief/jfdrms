@@ -1397,9 +1397,36 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
     }
   });
   if(!finalFire&&!finalMedical)errors.push("Select an applicable incident type. NERIS requires at least one incident type.");
-  // Do not turn highly-desired or conditionally optional module fields into local blockers.
-  // The API validation below is the final NERIS gate. Strict risk-reduction requirements
-  // for structure fires are enforced by the dynamic field requirements and API payload.
+  const fireSource=[...all].reverse().find(x=>x.rFireLoc)||{};
+  const selectedIncidentTypes=all.flatMap(x=>[x.rPrimaryIncidentType,x.rSecondaryIncidentType,x.rIncidentType,x.rIncidentTypes,x.incident_types].filter(Boolean).flatMap(v=>Array.isArray(v)?v:[v])).map(String);
+  const hasStructureFire=selectedIncidentTypes.some(x=>/STRUCTURE_FIRE|STRUCTURAL_INVOLVEMENT|ROOM_AND_CONTENTS_FIRE|CONFINED_COOKING_APPLIANCE_FIRE|CHIMNEY_FIRE/.test(x));
+  if(finalFire){
+    if(!fireSource.rFireLoc)errors.push("Fire Location is required for a fire incident.");
+    if(!fireSource.rWater||fireSource.rWater==="Hydrant")errors.push("Select a NERIS water supply option, including the hydrant flow category when applicable.");
+    if(!fireSource.rInvestigation)errors.push("Investigation Required? is required for fire incidents.");
+    if(fireSource.rInvestigation==="Yes"&&!fireSource.rInvestigationType)errors.push("Select the fire investigation type.");
+    if(fireSource.rFireLoc==="Structure"&&!String(fireSource.rFloor??"").trim())errors.push("Floor of Origin is required for structure fires.");
+    if(fireSource.rFireLoc==="Outside"&&!fireSource.rCauseOutside)errors.push("Outside Fire Cause is required for outside fires.");
+  }
+  if(hasStructureFire){
+    for(const [key,label] of [["rSmokePresence","Smoke alarm presence"],["rFireAlarm","Fire alarm presence"],["rOtherAlarm","Other alarm presence"],["rSuppression","Fire suppression presence"]]){
+      const value=fireSource[key];
+      if(!value||value==="Unknown")errors.push(label+" must be selected using a NERIS-supported value.");
+    }
+    if(selectedIncidentTypes.some(x=>x.includes("CONFINED_COOKING_APPLIANCE_FIRE"))&&(!fireSource.rCookingSuppression||fireSource.rCookingSuppression==="Unknown"))errors.push("Cooking fire suppression presence is required for confined cooking fires.");
+  }
+  const exposureRows=all.flatMap(x=>Array.isArray(x.exposures)?x.exposures:[]);
+  if(exposureRows.some(x=>x&&["EXTERNAL","EXTERNAL_EXPOSURE"].includes(String(x.type))&&!x.item_type))errors.push("Select the external property type for each external exposure.");
+  const casualtyRows=all.flatMap(x=>Array.isArray(x.casualties)?x.casualties:[]);
+  if(casualtyRows.some(x=>x&&x.ff==="Firefighter"&&["Rescued By Firefighter","Rescued By Firefighter RIT","Evacuation Assisted By Firefighter"].includes(x.rescue)&&!x.removal))errors.push("Select the removal type for each firefighter-performed rescue.");
+  const aidRows=all.flatMap(x=>Array.isArray(x.aid_records)?x.aid_records:[]);
+  if(aidRows.some(x=>x&&x.agency&&!/^F[DM]\\d{8}$/.test(String(x.agency).trim())))errors.push("Mutual-aid agencies must use their NERIS department ID (FD######## or FM########).");
+  const patientRows=all.flatMap(x=>Array.isArray(x.patients)?x.patients:[]);
+  if(patientRows.some(x=>x&&!(x.evaluation||x.patientCareEvaluation||x.careProvided==="yes"||x.careProvided==="no")))errors.push("Select Care Provided? for each patient so the required NERIS patient-care evaluation can be mapped.");
+  const actionRows=all.flatMap(x=>Array.isArray(x.actions_taken)?x.actions_taken:[]);
+  if(all.some(x=>x.action_taken===true)&&actionRows.length===0)errors.push("Select at least one action taken, or choose No Action Taken.");
+  if(all.some(x=>x.no_action_taken===true&&!x.rNoActionReason))errors.push("Select a No Action Reason.");
+  // The live NERIS validation endpoint remains the final schema/business-rule gate.
   const narrative=all.map(x=>x.rNarrative).find(v=>String(v||"").trim());
   if(!narrative)warnings.push("Outcome narrative is highly desired by NERIS and should be completed when information is available.");
   return {ok:errors.length===0,errors,warnings,incidentNumber,dispatchNumber};
