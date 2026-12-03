@@ -203,7 +203,7 @@ export default async function handler(req, res) {
     if (!body || !["validate","submit"].includes(body.action) || !body.payload) {
       return res.status(400).json({ ok:false, error:"A NERIS validation or submission payload is required." });
     }
-    const access = await requireNerisRole(req, ["admin","clerk"]);
+    const access = await requireNerisRole(req, ["admin"]);
     if (body.action === "submit") {
       if (!body.cad || !body.report_id || !body.incident_id) throw new Error("Incident and report identifiers are required for NERIS submission.");
       let incidentRow = null;
