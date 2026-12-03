@@ -45,6 +45,22 @@ async function requireAdmin(req){
  const u=await ur.json();const permCtl=new AbortController();const permTimer=setTimeout(()=>permCtl.abort(),10000);let pr;try{pr=await fetch(SUPABASE_URL+"/rest/v1/users?select=app_role,active&user_id=eq."+encodeURIComponent(u.id),{headers:{apikey:SUPABASE_KEY,Authorization:auth},signal:permCtl.signal})}finally{clearTimeout(permTimer)}if(!pr.ok)throw new Error("Unable to verify RMS permissions.");
  const rows=await pr.json();if(rows?.[0]?.active!==true||rows?.[0]?.app_role!=="admin")throw new Error("Administrator access required for PDF reports.");return u;
 }
+async function fetchIncidentForPdf(cad,auth){
+ const safeCad=String(cad||"").trim();
+ if(!safeCad)throw new Error("Incident CAD number is required.");
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
+ let response;
+ try{
+  response=await fetch(SUPABASE_URL+"/rest/v1/incidents?select=*&cad=eq."+encodeURIComponent(safeCad),{
+   headers:{apikey:SUPABASE_KEY,Authorization:auth},
+   signal:ctl.signal
+  });
+ }finally{clearTimeout(timer)}
+ if(!response.ok)throw new Error("Unable to retrieve the saved incident reports.");
+ const rows=await response.json(),incident=rows?.[0];
+ if(!incident)throw new Error("Incident report not found or access denied.");
+ return incident;
+}
 async function requirePdfAccess(req,body){
   const auth=req.headers.authorization||"";
   const action=String(body?.action||"");
@@ -64,15 +80,19 @@ async function requirePdfAccess(req,body){
     if(!pr.ok)throw new Error("Unable to verify RMS permissions.");
     const profile=(await pr.json())?.[0];
     if(profile?.active!==true)throw new Error("This RMS account is inactive.");
-    if(profile.app_role==="admin")return {user};
+    if(profile.app_role==="admin"){
+      const cad=String(body?.cad||body?.incident?.cad||"").trim();
+      const incident=await fetchIncidentForPdf(cad,auth);
+      return {user,incident,reports:Array.isArray(incident.reports)?incident.reports.filter(r=>r&&r.report_type):[]};
+    }
     if(profile.app_role!=="clerk"){
-      if(action==="email_all"&&body?.incident?.incident_id){
+      if(action==="email_all"&&(body?.incident?.incident_id||body?.cad||body?.incident?.cad)){
         // Preserve the existing on-duty officer self-report email permission below.
       }else throw new Error("Administrator or Clerk access required.");
     }
     if(profile.app_role==="clerk"){
     if(body.archiveType)throw new Error("Clerk access is limited to incident report PDFs.");
-    const cad=String(body?.incident?.cad||"").trim();
+    const cad=String(body?.cad||body?.incident?.cad||"").trim();
     if(!cad)throw new Error("Incident CAD number is required.");
     const safeCtl=new AbortController(),safeTimer=setTimeout(()=>safeCtl.abort(),15000);
     let safeResponse;
@@ -87,7 +107,7 @@ async function requirePdfAccess(req,body){
     return {user,incident,reports:trusted};
     }
   }
-  if(action==="email_all"&&body?.incident?.incident_id){
+  if(action==="email_all"){
     if(!auth.startsWith("Bearer "))throw new Error("Authentication required.");
     const userCtl=new AbortController(),userTimer=setTimeout(()=>userCtl.abort(),8000);
     let ur;
@@ -95,7 +115,9 @@ async function requirePdfAccess(req,body){
     finally{clearTimeout(userTimer)}
     if(!ur.ok)throw new Error("Invalid or expired session.");
     const user=await ur.json();
-    const url=SUPABASE_URL+"/rest/v1/incident_details?select=status,report_by&incident_id=eq."+encodeURIComponent(body.incident.incident_id);
+    const cad=String(body?.cad||body?.incident?.cad||"").trim();
+    const incident=await fetchIncidentForPdf(cad,auth);
+    const url=SUPABASE_URL+"/rest/v1/incident_details?select=status,report_by&incident_id=eq."+encodeURIComponent(incident.incident_id);
     const qCtl=new AbortController(),qTimer=setTimeout(()=>qCtl.abort(),8000);
     let q;
     try{q=await fetch(url,{headers:{apikey:SUPABASE_KEY,Authorization:auth},signal:qCtl.signal})}
@@ -105,7 +127,7 @@ async function requirePdfAccess(req,body){
     if(String(d?.status||"")!=="awaiting_neris"||String(d?.report_by||"")!==String(user.id)){
       throw new Error("This completed incident package is not authorized for the current user.");
     }
-    return {user};
+    return {user,incident,reports:Array.isArray(incident.reports)?incident.reports.filter(r=>r&&r.report_type):[]};
   }
   return {user:await requireAdmin(req)};
 }
