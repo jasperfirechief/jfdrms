@@ -2751,15 +2751,21 @@ function buildNerisLocation(value,lat,lng,placeType){
   const streetMatch=first.match(/^([^\s]+)\s+(.+)$/);
   const loc={country:"US",state:"AL"};
   if(placeType)loc.place_type=placeType;
-  if(streetMatch){loc.complete_number=String(streetMatch[1]);loc.street=streetMatch[2];}
-  else if(first)loc.street=first;
-  if(parts[0]){
-    loc.postal_community=parts[0];
-    loc.incorporated_municipality=parts[0];
-  }
+  if(streetMatch){
+    loc.complete_number=String(streetMatch[1]);
+    let street=streetMatch[2].trim();
+    const directions={N:"NORTH",S:"SOUTH",E:"EAST",W:"WEST",NORTH:"NORTH",SOUTH:"SOUTH",EAST:"EAST",WEST:"WEST"};
+    const directionMatch=street.match(/\s+(NORTH|SOUTH|EAST|WEST|N|S|E|W)$/i);
+    if(directionMatch){loc.street_postfix_direction=directions[directionMatch[1].toUpperCase()];street=street.slice(0,directionMatch.index).trim();}
+    const suffixes={ST:"STREET",STREET:"STREET",RD:"ROAD",ROAD:"ROAD",AVE:"AVENUE",AVENUE:"AVENUE",BLVD:"BOULEVARD",BOULEVARD:"BOULEVARD",DR:"DRIVE",DRIVE:"DRIVE",LN:"LANE",LANE:"LANE",CT:"COURT",COURT:"COURT",CIR:"CIRCLE",CIRCLE:"CIRCLE",HWY:"HIGHWAY",HIGHWAY:"HIGHWAY",PKWY:"PARKWAY",PARKWAY:"PARKWAY",PL:"PLACE",PLACE:"PLACE",TER:"TERRACE",TERRACE:"TERRACE",TRL:"TRAIL",TRAIL:"TRAIL",WAY:"WAY"};
+    const suffixMatch=street.match(/\s+(ST|STREET|RD|ROAD|AVE|AVENUE|BLVD|BOULEVARD|DR|DRIVE|LN|LANE|CT|COURT|CIR|CIRCLE|HWY|HIGHWAY|PKWY|PARKWAY|PL|PLACE|TER|TERRACE|TRL|TRAIL|WAY)$/i);
+    if(suffixMatch){loc.street_postfix=suffixes[suffixMatch[1].toUpperCase()];street=street.slice(0,suffixMatch.index).trim();}
+    if(street)loc.street=street;
+  }else if(first)loc.street=first;
+  if(parts[0])loc.postal_community=parts[0];
   if(parts[1]){
-    const stateZip=parts[1].match(/^([A-Z]{2})(?:\s+(\d{5})(?:-\d{4})?)?$/i);
-    if(stateZip){loc.state=stateZip[1].toUpperCase();if(stateZip[2])loc.postal_code=stateZip[2];}
+    const stateZip=parts[1].match(/^([A-Z]{2})(?:\s+(\d{5})(?:-(\d{4}))?)?$/i);
+    if(stateZip){loc.state=stateZip[1].toUpperCase();if(stateZip[2])loc.postal_code=stateZip[2];if(stateZip[3])loc.postal_code_extension=stateZip[3];}
   }
   if(lat!==""&&lng!==""&&!Number.isNaN(Number(lat))&&!Number.isNaN(Number(lng))){
     loc.point={crs:4326,geometry:{type:"Point",coordinates:[Number(lng),Number(lat)]}};
