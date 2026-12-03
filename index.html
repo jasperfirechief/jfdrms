@@ -2733,19 +2733,20 @@ function buildNerisPayload(data){
 
   const structureIncident=incidentTypes.some(x=>/STRUCTURE_FIRE|STRUCTURAL_INVOLVEMENT|ROOM_AND_CONTENTS_FIRE|CONFINED_COOKING_APPLIANCE_FIRE|CHIMNEY_FIRE/.test(String(x)));
   const fireIncident=incidentTypes.some(x=>/^FIRE\|/.test(String(x))||/^FIRE$/.test(String(x)));
-  const mapWater={Hydrant:"HYDRANT_GREATER_500","Tank Water":"TANK_WATER",Shuttle:"WATER_TENDER_SHUTTLE","Nurse from Other Apparatus":"NURSE_OTHER_APPARATUS","Draft from Static Source":"DRAFT_FROM_STATIC_SOURCE","Supply From Fire Boat":"SUPPLY_FROM_FIRE_BOAT","Foam / Water Additive":"FOAM_ADDITIVE",None:"NONE"};
+  const mapWater={"Hydrant (<500 GPM)":"HYDRANT_LESS_500","Hydrant (>500 GPM)":"HYDRANT_GREATER_500","Tank Water":"TANK_WATER",Shuttle:"WATER_TENDER_SHUTTLE","Nurse from Other Apparatus":"NURSE_OTHER_APPARATUS","Draft from Static Source":"DRAFT_FROM_STATIC_SOURCE","Supply From Fire Boat":"SUPPLY_FROM_FIRE_BOAT","Foam / Water Additive":"FOAM_ADDITIVE",None:"NONE"};
   const mapCondition={"No Smoke/Fire Showing":"NO_SMOKE_FIRE_SHOWING","Smoke Showing":"SMOKE_SHOWING","Smoke and Fire Showing":"SMOKE_FIRE_SHOWING","Structure Involved":"STRUCTURE_INVOLVED","Fire Spread Beyond Structure":"FIRE_SPREAD_BEYOND_STRUCTURE","Fire Out Upon Arrival":"FIRE_OUT_UPON_ARRIVAL"};
   const mapDamage={"No Damage":"NO_DAMAGE",Minor:"MINOR_DAMAGE",Moderate:"MODERATE_DAMAGE",Major:"MAJOR_DAMAGE"};
   const mapRoom={Assembly:"ASSEMBLY",Bathroom:"BATHROOM",Bedroom:"BEDROOM",Kitchen:"KITCHEN","Living Space":"LIVING_SPACE","Hallway/Foyer":"HALLWAY_FOYER",Garage:"GARAGE","Balcony/Porch/Deck":"BALCONY_PORCH_DECK",Basement:"BASEMENT",Attic:"ATTIC",Office:"OFFICE","Utility Room":"UTILITY_ROOM",Other:"OTHER",Unknown:"UNKNOWN"};
   const mapCauseIn={"Operating Equipment":"OPERATING_EQUIPMENT",Electrical:"ELECTRICAL","Battery/Power Storage":"BATTERY_POWER_STORAGE","Heat From Another Object":"HEAT_FROM_ANOTHER_OBJECT","Explosives/Fireworks":"EXPLOSIVES_FIREWORKS","Smoking Materials/Illicit Drugs":"SMOKING_MATERIALS_ILLICIT_DRUGS","Open Flame":"OPEN_FLAME",Cooking:"COOKING",Chemical:"CHEMICAL","Act Of Nature":"ACT_OF_NATURE",Incendiary:"INCENDIARY","Other Heat Source":"OTHER_HEAT_SOURCE","Unable to be Determined":"UNABLE_TO_BE_DETERMINED"};
-  const mapCauseOut={"Operating Equipment":"EQUIPMENT_VEHICLE_USE",Electrical:"POWER_GEN_TRANS_DIST","Battery/Power Storage":"BATTERY_POWER_STORAGE","Explosives/Fireworks":"FIREWORKS","Smoking Materials/Illicit Drugs":"SMOKING_MATERIALS_ILLICIT_DRUGS","Act Of Nature":"NATURAL",Incendiary:"INCENDIARY","Unable to be Determined":"UNABLE_TO_BE_DETERMINED"};
+  const mapCauseOut={"Operating Equipment":"EQUIPMENT_VEHICLE_USE",Electrical:"POWER_GEN_TRANS_DIST","Battery/Power Storage":"BATTERY_POWER_STORAGE","Explosives/Fireworks":"FIREWORKS","Smoking Materials/Illicit Drugs":"SMOKING_MATERIALS_ILLICIT_DRUGS","Act Of Nature":"NATURAL",Incendiary:"INCENDIARY","Unable to be Determined":"UNABLE_TO_BE_DETERMINED","Other Heat Source":"UNABLE_TO_BE_DETERMINED",BATTERY_POWER_STORAGE:"BATTERY_POWER_STORAGE",DEBRIS_OPEN_BURNING:"DEBRIS_OPEN_BURNING",EQUIPMENT_VEHICLE_USE:"EQUIPMENT_VEHICLE_USE",FIREARMS_EXPLOSIVES:"FIREARMS_EXPLOSIVES",FIREWORKS:"FIREWORKS",INCENDIARY:"INCENDIARY",NATURAL:"NATURAL",POWER_GEN_TRANS_DIST:"POWER_GEN_TRANS_DIST",RAILROAD_OPS_MAINTENANCE:"RAILROAD_OPS_MAINTENANCE",RECREATION_CEREMONY:"RECREATION_CEREMONY",SPREAD_FROM_CONTROLLED_BURN:"SPREAD_FROM_CONTROLLED_BURN",STRUCTURE:"STRUCTURE",UNABLE_TO_BE_DETERMINED:"UNABLE_TO_BE_DETERMINED"};
   const investigationTypes=Array.isArray(data.rInvestigationType)?data.rInvestigationType.filter(Boolean):(data.rInvestigationType?[data.rInvestigationType]:[]);
   if(fireIncident){
     const outside=data.rFireLoc==="Outside";
     const floorRaw=String(data.rFloor??"").trim();
     const investigationReady=data.rInvestigation==="No"||investigationTypes.length>0;
+    const outsideCause=data.rCauseOutside||mapCauseOut[data.rCause]||"";
     const fireComplete=!!data.rFireLoc&&!!mapWater[data.rWater]&&!!data.rInvestigation&&investigationReady&&
-      (outside?!!(mapCauseOut[data.rCause]||/^[A-Z_]+$/.test(String(data.rCause||""))):
+      (outside?!!outsideCause:
         (!!data.rCondition&&!!data.rDamageType&&!!data.rRoom&&!!data.rCause&&floorRaw!==""&&Number.isFinite(Number(floorRaw))));
     if(fireComplete){
       const fire={
@@ -2754,7 +2755,7 @@ function buildNerisPayload(data){
         investigation_types:data.rInvestigation==="No"?["NONE"]:investigationTypes
       };
       if(outside){
-        const detail={type:"OUTSIDE",cause:mapCauseOut[data.rCause]||data.rCause};
+        const detail={type:"OUTSIDE",cause:outsideCause};
         if(data.rAcres!==undefined&&data.rAcres!==""&&Number.isFinite(Number(data.rAcres)))detail.acres_burned=Number(data.rAcres);
         fire.location_detail=detail;
       }else{
@@ -3468,11 +3469,11 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
   function fireDetails(i,d){
     return card("Fire Details",'<div class="grid md:grid-cols-2 gap-3">'+
       select("rFireLoc","Fire Location",["Structure","Outside"],d?.fire_location||"")+field("rFloor","Floor of Origin",d?.floor_of_origin||"")+
-      select("rWater","Water Supply",["Hydrant","Tank Water","Shuttle","None","Nurse from Other Apparatus","Draft from Static Source","Supply From Fire Boat","Foam / Water Additive"],d?.water_supply||"")+select("rInvestigation","Investigation Required?",["Yes","No"],d?.investigation||"")+
+      select("rWater","Water Supply",["Hydrant (<500 GPM)","Hydrant (>500 GPM)","Tank Water","Shuttle","None","Nurse from Other Apparatus","Draft from Static Source","Supply From Fire Boat","Foam / Water Additive"],d?.water_supply||"")+select("rInvestigation","Investigation Required?",["Yes","No"],d?.investigation||"")+
       jfdNerisSelect("rInvestigationType","Investigation Type",NERIS_INVESTIGATION_TYPES,d?.investigation_type||"")+select("rCondition","Condition",["No Smoke/Fire Showing","Smoke Showing","Smoke and Fire Showing","Structure Involved","Fire Spread Beyond Structure","Fire Out Upon Arrival"],d?.condition||"")+
       select("rDamageType","Damage Type",["No Damage","Minor","Moderate","Major"],d?.damage_type||"")+select("rRoom","Room Type",["Assembly","Bathroom","Bedroom","Kitchen","Living Space","Hallway/Foyer","Garage","Balcony/Porch/Deck","Basement","Attic","Office","Utility Room","Other","Unknown"],d?.room_type||"")+
-      select("rCause","Cause",["Operating Equipment","Electrical","Battery/Power Storage","Heat From Another Object","Explosives/Fireworks","Smoking Materials/Illicit Drugs","Open Flame","Cooking","Chemical","Act Of Nature","Incendiary","Other Heat Source","Unable to be Determined"],d?.cause||"")+field("rAcres","Wildfire Acres Burned",d?.wildfire_acres||"","number")+
-      select("rSmokePresence","Smoke Alarm",["Present","Not Present","Not Applicable"],d?.smoke_alarm_presence||"")+select("rSmokeWorking","Smoke Alarm Working",["Yes","No"],d?.smoke_alarm_working||"")+select("rFireAlarm","Fire Alarm",["Present","Not Present","Not Applicable"],d?.fire_alarm||"")+select("rOtherAlarm","Other Alarm",["Present","Not Present","Not Applicable"],d?.other_alarm||"")+select("rSuppression","Suppression System",["Present","Not Present","Not Applicable"],d?.suppression_system||"")+select("rCookingSuppression","Cooking Fire Suppression",["Present","Not Present","Not Applicable"],d?.cooking_suppression||"")+
+      select("rCause","Cause",["Operating Equipment","Electrical","Battery/Power Storage","Heat From Another Object","Explosives/Fireworks","Smoking Materials/Illicit Drugs","Open Flame","Cooking","Chemical","Act Of Nature","Incendiary","Other Heat Source","Unable to be Determined"],d?.cause||"")+jfdNerisSelect("rCauseOutside","Outside Fire Cause",[{value:"BATTERY_POWER_STORAGE",label:"Battery / Power Storage"},{value:"DEBRIS_OPEN_BURNING",label:"Debris / Open Burning"},{value:"EQUIPMENT_VEHICLE_USE",label:"Equipment / Vehicle Use"},{value:"FIREARMS_EXPLOSIVES",label:"Firearms / Explosives"},{value:"FIREWORKS",label:"Fireworks"},{value:"INCENDIARY",label:"Incendiary"},{value:"NATURAL",label:"Natural"},{value:"POWER_GEN_TRANS_DIST",label:"Power Generation / Transmission / Distribution"},{value:"RAILROAD_OPS_MAINTENANCE",label:"Railroad Operations / Maintenance"},{value:"RECREATION_CEREMONY",label:"Recreation / Ceremony"},{value:"SPREAD_FROM_CONTROLLED_BURN",label:"Spread from Controlled Burn"},{value:"STRUCTURE",label:"Structure"},{value:"UNABLE_TO_BE_DETERMINED",label:"Unable to be Determined"}],d?.outside_fire_cause||"")+field("rAcres","Wildfire Acres Burned",d?.wildfire_acres||"","number")+
+      select("rSmokePresence","Smoke Alarm",["Present","Not Present","Not Applicable","Unknown"],d?.smoke_alarm_presence||"")+select("rSmokeWorking","Smoke Alarm Working",["Yes","No"],d?.smoke_alarm_working||"")+select("rFireAlarm","Fire Alarm",["Present","Not Present","Not Applicable"],d?.fire_alarm||"")+select("rOtherAlarm","Other Alarm",["Present","Not Present","Not Applicable"],d?.other_alarm||"")+select("rSuppression","Suppression System",["Present","Not Present","Not Applicable"],d?.suppression_system||"")+select("rCookingSuppression","Cooking Fire Suppression",["Present","Not Present","Not Applicable"],d?.cooking_suppression||"")+
       '</div>');
   }
   function repeatedSection(title,key,label,rows,renderRow){
