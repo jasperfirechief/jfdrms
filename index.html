@@ -2156,18 +2156,27 @@ function openIncidentReportFromChooser(kind){
   }
 }
 
+let jfdLastGeneratedIncidentNumberMinute=0;
+function jfdGenerateIncidentNumber(){
+  const parts=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()).filter(x=>x.type!=="literal").map(x=>[x.type,x.value]));
+  let minute=Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day),Number(parts.hour),Number(parts.minute));
+  if(minute<=jfdLastGeneratedIncidentNumberMinute)minute=jfdLastGeneratedIncidentNumberMinute+60000;
+  jfdLastGeneratedIncidentNumberMinute=minute;
+  const d=new Date(minute);
+  return String(d.getUTCFullYear())+String(d.getUTCMonth()+1).padStart(2,"0")+String(d.getUTCDate()).padStart(2,"0")+String(d.getUTCHours()).padStart(2,"0")+String(d.getUTCMinutes()).padStart(2,"0");
+}
 function newReport(){
   if(profile?.app_role!=="admin")return alert("Only administrators can access the Reports page and standalone reports.");
-  const m=ensureReportModal();m.dataset.incidentId="";m.dataset.cad="";m.dataset.standalone="1";m.dataset.reportId="";m.classList.remove("hiddenx");
+  const m=ensureReportModal(),number=jfdGenerateIncidentNumber();m.dataset.incidentId="";m.dataset.cad=number;m.dataset.standalone="1";m.dataset.reportId="";m.classList.remove("hiddenx");
   $("reportIncidentBanner")?.classList.add("hiddenx");
-  return window.jfdOpenGeneralReport({cad:"",type:"",location:"",dispatch_time:"",latitude:"",longitude:""},{},[]);
+  return window.jfdOpenGeneralReport({cad:number,type:"",location:"",dispatch_time:"",latitude:"",longitude:""},{rCad:number},[]);
 }
 function startStandaloneReport(kind){
   try{
     if(profile?.app_role!=="admin")return alert("Only administrators can create standalone reports.");
     window.currentReportKind=kind;
-  const m=ensureReportModal();m.dataset.incidentId="";m.dataset.cad="";m.dataset.standalone="1";
-  const i={cad:"",type:"",location:"",dispatch_time:"",latitude:"",longitude:""};
+  const m=ensureReportModal(),number=m.dataset.cad||jfdGenerateIncidentNumber();m.dataset.incidentId="";m.dataset.cad=number;m.dataset.standalone="1";
+  const i={cad:number,type:"",location:"",dispatch_time:"",latitude:"",longitude:""};
   const d={}; const meta={station:"",officer:"",crew:"",units:"",lat:"",lng:""};
   $("reportChooser").classList.add("hiddenx");$("incidentReportForm").classList.remove("hiddenx");
   $("reportModalTitle").textContent=kind==="fire"?"Fire Incident Report":"Patient Care Report";
@@ -2597,6 +2606,7 @@ function collectReportFormData(){
     if(!el.id||el.matches("[data-report-unit-time],[data-report-person]")||el.type==="checkbox"||el.type==="file")return;
     data[el.id]=el.multiple?[...el.selectedOptions].map(o=>o.value):el.value;
   });
+  data.rCad=reportModal?.dataset.cad||data.rCad||"";
   const responseRoot=$("reportResponseUnits")||reportModal;
   const responseRows=[...(responseRoot?.querySelectorAll(".report-response-unit[data-report-response-selected='true']")||[])];
   data.responding_apparatus=responseRows.map(row=>{
