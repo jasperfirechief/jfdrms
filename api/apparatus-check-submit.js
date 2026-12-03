@@ -14,19 +14,23 @@ export default async function handler(req,res){
   let ok=p.app_role==="admin";
   if(!ok){
    const person=(await api("personnel?select=id,auth_user_id,role&auth_user_id=eq."+u.id+"&active=eq.true",auth))[0];
-   const ds=(await api("daily_staffing?select=staffing_id&staffing_date=eq."+new Date().toISOString().slice(0,10)+"&shift=eq.daily&limit=1",auth))[0];
-   if(person&&ds){
-    if(person.role==="officer") ok=true;
-    else {
-      const aa=await api("daily_app_assignments?select=assignment_id,apparatus_id,daily_personnel_assignments(personnel_id,assignment_role)&staffing_id=eq."+ds.staffing_id+"&apparatus_id=eq."+aid,auth);
-      ok=(aa||[]).some(x=>(x.daily_personnel_assignments||[]).some(y=>Number(y.personnel_id)===Number(person.id)&&y.assignment_role==="driver"));
-    }
+   const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+   const part=k=>parts.find(x=>x.type===k)?.value||"";let staffingDate=part("year")+"-"+part("month")+"-"+part("day");
+   if(Number(part("hour"))<7){const prior=new Date(staffingDate+"T12:00:00Z");prior.setUTCDate(prior.getUTCDate()-1);staffingDate=prior.toISOString().slice(0,10)}
+   const staffing=await api("daily_staffing?select=staffing_id&staffing_date=eq."+staffingDate,auth);
+   const staffingIds=(staffing||[]).map(x=>Number(x.staffing_id)).filter(Number.isFinite);
+   if(person&&staffingIds.length){
+    const aa=await api("daily_app_assignments?select=assignment_id,apparatus_id,daily_personnel_assignments(personnel_id,assignment_role)&staffing_id=in.("+staffingIds.join(",")+")",auth);
+    const assigned=(aa||[]).flatMap(x=>(x.daily_personnel_assignments||[]).map(y=>({...y,apparatus_id:Number(x.apparatus_id)}))).filter(y=>Number(y.personnel_id)===Number(person.id));
+    if(String(person.role||"").toLowerCase()==="officer")ok=assigned.length>0;
+    else ok=assigned.some(y=>y.apparatus_id===aid&&String(y.assignment_role||"").trim().toLowerCase()==="driver");
    }
   }
   if(!ok)throw new Error("Only the assigned on-duty driver, assigned on-duty officer, or an administrator may complete this apparatus check.");
   const items=await api("apparatus_check_items?select=item_id,category,item_text,sort_order&active=eq.true&order=sort_order,item_id",auth);
   const problems=items.filter(x=>{const v=b.checklist?.[String(x.item_id)];return v==="attention"||v==="resolved"||v==="Needs Attention"||v==="Issue Found and Resolved"}).map(x=>({item_id:x.item_id,item_text:x.item_text,notes:b.checklist?.[x.item_id+"_notes"]||b.checklist?.[String(x.item_id)+"_notes"]||""}));
-  const now=new Date(),date=now.toISOString().slice(0,10),time=now.toTimeString().slice(0,5);
+  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+  const part=k=>parts.find(x=>x.type===k)?.value||"";const date=part("year")+"-"+part("month")+"-"+part("day"),time=part("hour")+":"+part("minute");
   const row={apparatus_id:aid,performed_by:u.id,check_date:date,check_time:time,status:problems.length?"failed":"complete",checklist:b.checklist,notes:String(b.notes||""),problem_count:problems.length,email_status:problems.length?"pending":"not_required"};
   const saved=await api("apparatus_checks",auth,{method:"POST",body:JSON.stringify(row)}),check=saved[0];
   let emailStatus="not_required";

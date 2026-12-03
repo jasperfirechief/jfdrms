@@ -695,7 +695,7 @@ let page,y,pageNo=0;
      const dispositionValue=String(p.transportDisposition||p.transport||p.disposition||"").trim().toLowerCase();
      const refusedByDisposition=/^refused/.test(dispositionValue);
      const hasSignedRefusal=!!(p.signature||p.signatureName||p.patientSignatureName) && !!(p.risksExplained||p.refusedCare||p.refusedTransport||p.refusal||p.refusalType||careValue==="no"||careValue==="false"||refusedByDisposition);
-     const isRefusal=!!(p.refusedCare||p.refusedTransport||p.minorRefusal||p.refusal||p.refusalType||careValue==="no"||careValue==="false"||refusedByDisposition||hasSignedRefusal);
+     const isRefusal=!!(p.refusalRequired||p.refusedCare||p.refusedTransport||p.minorRefusal||p.refusal||p.refusalType||careValue==="no"||careValue==="false"||refusedByDisposition||hasSignedRefusal);
      const refusalType=p.refusalType||(dispositionValue==="refused treatment/transport"?"Refused Treatment and Transport":[p.refusedCare?"Refused Care":"",p.refusedTransport?"Refused Transport":"",p.minorRefusal?"Minor Refusal":"",(!p.refusedCare&&!p.refusedTransport&&!p.minorRefusal&&(careValue==="no"||careValue==="false"))?"Care declined / not provided":""].filter(Boolean).join(", ")||"Patient Refusal");
      currentTitle="PATIENT CARE REPORT";newPage(currentTitle);
      section("Patient Care / Disposition Summary");
@@ -706,6 +706,8 @@ let page,y,pageNo=0;
      if(hasVal(patientCondition))field("Patient Condition",({"Unchanged":"Remained the Same","Worse":"Worsened"})[patientCondition]||patientCondition);
      if(hasVal(p.transportAgency)||hasVal(p.transportUnit)||hasVal(p.vehicle)||hasVal(p.destination))twoCol(["Transport Agency / Unit",firstVal(p.transportAgency,p.transportUnit,p.vehicle)],["Destination",p.destination]);
      if(hasVal(p.chief)||hasVal(p.complaint))field("Chief Complaint / Reason for Response",firstVal(p.chief,p.complaint));
+     if(hasVal(p.chiefOther))field("Other Chief Complaint Details",p.chiefOther);
+     if(hasVal(p.injuryOther))field("Other Injury / Mechanism Details",p.injuryOther);
 
      if(isRefusal){
        section("Patient Refusal / Release");
@@ -713,13 +715,14 @@ let page,y,pageNo=0;
        if(hasVal(p.recommendedCare)||hasVal(p.refusalRecommendations)||hasVal(p.refusedServices))field("Recommended Care / Transport",firstVal(p.recommendedCare,p.refusalRecommendations,p.refusedServices));
        if(p.signatureRefused||p.patientRefusedSignature)field("Signature Status","Patient / representative declined to sign.");
        // Keep the approved refusal disclaimer and signature together as one readable block.
-       const refusalDisclaimer="Patient/Guardian was advised of the risks of refusing medical evaluation, treatment, and/or transport to a medical facility.";
+       const refusalDisclaimer="By signing below, I acknowledge that the recommended medical evaluation, treatment, and/or transportation was explained to me; that I was advised of the potential risks and consequences of refusing, including worsening illness or injury, permanent disability, or death; and that I had an opportunity to ask questions. I understand that the patient’s condition may worsen and that I may call 911 if the condition changes or I reconsider. I voluntarily refuse the recommended care and/or transportation.";
        const disclaimerLines=wrapLines(refusalDisclaimer,F.reg,8.4,usable-28);
        const extraRisk=firstVal(p.risksExplained,p.risksAcknowledged,p.refusalExplanation);
        const extraRiskLines=hasVal(extraRisk)&&typeof extraRisk!=="boolean"&&!/^(yes|no|true|false)$/i.test(String(extraRisk).trim())&&String(extraRisk).trim().toLowerCase()!==refusalDisclaimer.toLowerCase()?wrapLines(pretty(extraRisk),F.reg,8.1,usable-28):[];
        const signer=firstVal(p.refusalSigner,p.patientSigner,p.guardianName,p.name,"Not recorded");
        const relationship=firstVal(p.guardianRelationship,p.signerRelationship,"Patient");
-       const cardHeight=22+disclaimerLines.length*11+(extraRiskLines.length?24+extraRiskLines.length*10:0)+28+57+14;
+       const minorPatientLines=Array.isArray(p.minorPatients)?p.minorPatients.filter(x=>hasVal(x?.name)||hasVal(x?.dob)).map(x=>[x.name,dateText(x.dob)].filter(hasVal).join(" — ")):[];
+       const cardHeight=22+disclaimerLines.length*11+(extraRiskLines.length?24+extraRiskLines.length*10:0)+(minorPatientLines.length?22+minorPatientLines.length*10:0)+28+57+14;
        ensure(cardHeight+8);
        const cardTop=y;
        page.drawRectangle({x:m,y:cardTop-cardHeight,width:usable,height:cardHeight,color:rgb(.985,.989,.994),borderWidth:.8,borderColor:MID});
@@ -737,16 +740,22 @@ let page,y,pageNo=0;
        safeDrawText(page,"RELATIONSHIP",{x:m+330,y:cardY-8,font:F.bold,size:7,color:SLATE});
        safeDrawText(page,pretty(relationship),{x:m+404,y:cardY-8,font:F.reg,size:8.2,color:NAVY});
        cardY-=20;
+       if(minorPatientLines.length){
+         safeDrawText(page,"MINOR PATIENT(S)",{x:m+10,y:cardY-2,font:F.bold,size:7,color:SLATE});
+         minorPatientLines.forEach((line,j)=>safeDrawText(page,line,{x:m+105,y:cardY-2-j*10,font:F.reg,size:8,color:NAVY}));
+         cardY-=minorPatientLines.length*10+14;
+       }
        safeDrawText(page,"PATIENT / GUARDIAN SIGNATURE",{x:m+10,y:cardY-2,font:F.bold,size:7,color:SLATE});
        page.drawLine({start:{x:m+10,y:cardY-42},end:{x:m+usable-10,y:cardY-42},thickness:.5,color:MID});
        if(String(p.signature||"").startsWith("data:image/png")){
          try{const bytes=Buffer.from(String(p.signature).split(",")[1],"base64"),img=await pdf.embedPng(bytes);page.drawImage(img,{x:m+12,y:cardY-39,width:210,height:30});}catch{}
        }else safeDrawText(page,p.signatureName||p.refusalSigner||"Electronic signature recorded",{x:m+12,y:cardY-25,font:F.reg,size:8.5,color:NAVY});
        y=cardTop-cardHeight-8;
-     }else if(hasVal(p.dispositionNarrative)||hasVal(p.transferNarrative)||hasVal(p.patientSignatureName)||hasVal(p.signatureName)||hasVal(p.provider)){
+     }else if(hasVal(p.dispositionNarrative)||hasVal(p.transferNarrative)||hasVal(p.patientSignatureName)||hasVal(p.signatureName)||hasVal(p.provider)||hasVal(p.signature)){
        section("Disposition / Transfer");
        if(hasVal(p.dispositionNarrative)||hasVal(p.transferNarrative))field("Disposition Narrative",firstVal(p.dispositionNarrative,p.transferNarrative));
-       if(hasVal(p.patientSignatureName)||hasVal(p.signatureName)||hasVal(p.provider))twoCol(["Patient / Representative Signature",firstVal(p.patientSignatureName,p.signatureName)],["Provider",p.provider]);
+       if(hasVal(p.patientSignatureName)||hasVal(p.signatureName)||hasVal(p.provider))twoCol(["Patient / Representative",firstVal(p.patientSignatureName,p.signatureName)],["Provider",p.provider]);
+       if(String(p.signature||"").startsWith("data:image/png")){try{const bytes=Buffer.from(String(p.signature).split(",")[1],"base64"),img=await pdf.embedPng(bytes);ensure(54);section("Patient / Representative Touchpad Signature");page.drawImage(img,{x:m+8,y:y-42,width:210,height:30});y-=50;}catch{field("Patient / Representative Signature","Signature image was recorded but could not be rendered.");}}
      }
      section("Report Identification");
      twoCol(["Patient Record","Patient "+(i+1)+" of "+patients.length],["Completed By",firstVal(p.completedBy,p.reportCompletedBy,p.provider,"JFD RMS user")]);
@@ -813,11 +822,12 @@ let page,y,pageNo=0;
        if(hasVal(p.interventions)||hasVal(p.procedures))field("Procedures / Interventions",firstVal(p.interventions,p.procedures));
        if(hasVal(p.patientResponse)||hasVal(p.responseToTreatment))field("Patient Response",firstVal(p.patientResponse,p.responseToTreatment));
      }
-     if(hasVal(p.transportDisposition)||hasVal(p.transport)||hasVal(p.disposition)||hasVal(p.transportAgency)||hasVal(p.transportUnit)||hasVal(p.destination)||hasVal(p.dispositionNarrative)||hasVal(p.transferNarrative)){
+     if(hasVal(p.transportDisposition)||hasVal(p.transport)||hasVal(p.disposition)||hasVal(p.transportAgency)||hasVal(p.transportUnit)||hasVal(p.destination)||hasVal(p.transportTime)||hasVal(p.transportNotes)||hasVal(p.dispositionNarrative)||hasVal(p.transferNarrative)){
        section("Disposition / Transfer Details");
        if(hasVal(p.transportDisposition)||hasVal(p.transport)||hasVal(p.disposition))field("Disposition",firstVal(p.transportDisposition,p.transport,p.disposition));
        if(hasVal(p.transportAgency)||hasVal(p.transportUnit)||hasVal(p.vehicle)||hasVal(p.destination))twoCol(["Transporting Agency / Unit",firstVal(p.transportAgency,p.transportUnit,p.vehicle)],["Destination",p.destination]);
-       if(hasVal(p.dispositionNarrative)||hasVal(p.transferNarrative))field("Disposition Narrative",firstVal(p.dispositionNarrative,p.transferNarrative));
+       if(hasVal(p.transportTime))field("Transport Time",p.transportTime);
+       if(hasVal(p.transportNotes)||hasVal(p.dispositionNarrative)||hasVal(p.transferNarrative))field("Transport Notes / Disposition Narrative",firstVal(p.transportNotes,p.dispositionNarrative,p.transferNarrative));
        if(hasVal(p.vehicleInfo)||hasVal(p.vehicleInsurance)||hasVal(p.insurance)||hasVal(p.equipmentUsed)||hasVal(p.equipmentReplaced)||hasVal(p.equipment))twoCol(["Vehicle / Insurance",firstVal(p.vehicleInfo,p.vehicleInsurance,p.insurance)],["Equipment Used / Replaced",firstVal(p.equipmentUsed,p.equipmentReplaced,p.equipment)]);
      }
      if(hasVal(p.narrative)||hasVal(p.comments)||hasVal(p.completedBy)||hasVal(p.reportCompletedBy)||hasVal(p.provider)||hasVal(p.crew)){
