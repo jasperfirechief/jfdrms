@@ -1315,9 +1315,7 @@ async function renderNerisReviewQueue(){
 window.adminSubmitReport=async function(cad,idx){
   try{
   if(profile?.app_role!=="admin")return alert("Administrator access required.");
-  let incidentData=null;
-  if(profile?.app_role==="clerk"){const safe=await db.rpc("clerk_search_incident_reports");if(safe.error)return alert(safe.error.message);incidentData=(safe.data||[]).find(x=>String(x.cad)===String(cad));}
-  else{const incident=await db.from("incidents").select("*").eq("cad",cad).maybeSingle();if(incident.error||!incident.data)return alert(incident.error?.message||"Incident not found.");incidentData=incident.data;}
+  const incident=await db.from("incidents").select("*").eq("cad",cad).maybeSingle();if(incident.error||!incident.data)return alert(incident.error?.message||"Incident not found.");const incidentData=incident.data;
   if(!incidentData)return alert("Incident not found.");
   const reports=Array.isArray(incidentData.reports)?incidentData.reports:[],rep=reports[idx];if(!rep)return alert("Report not found.");
   if(rep.status!=="ready_for_neris")return alert("This report is not awaiting NERIS review. It cannot be submitted from this action.");
@@ -1337,7 +1335,6 @@ window.adminSubmitReport=async function(cad,idx){
   const result=await submitReportToNeris(merged,details.data?.incident_id||null,true,rep.report_id,cad);
   if(!result.ok)return alert(result.error);
   reports[idx]={...rep,status:"submitted_to_neris",neris:result.neris,updated_at:new Date().toISOString()};
-  if(profile?.app_role==="clerk"){alert("Submitted to NERIS.");await renderReports();return;}
   reports[idx]={...reports[idx],email_status:"pending"};
   let emailMessage="";
   try{
@@ -2571,12 +2568,11 @@ async function renderReports(){
  const list=$("reportsList");if(!list)return;list.innerHTML='<div class="card p-5 text-sm text-slate-500">Loading reports...</div>';let incidentRows=[];try{incidentRows=await fetchAllIncidentsForReports()}catch(e){list.innerHTML='<div class="card p-5 text-red-600">'+esc(e?.message||String(e))+'</div>';return;}const rows=[];(incidentRows||[]).forEach(i=>(Array.isArray(i.reports)?i.reports:[]).forEach((rep,idx)=>{if(profile?.app_role==="clerk"&&(String(rep?.report_type||"").startsWith("pcr_")||rep?.status==="draft"))return;rows.push({i,rep,idx,locked:false})}));window._jfdReportRows=rows;list.innerHTML=reportsHome();
 }
 async function adminSubmitReportFromButton(btn){
-  if(!["admin","clerk"].includes(String(profile?.app_role||"")))return alert("Administrator or Clerk access required.");
+  if(profile?.app_role!=="admin")return alert("Administrator access required.");
   const cad=btn?.dataset.cad||"",reportId=btn?.dataset.reportId||"";
   if(!cad||!reportId)return alert("Report identifier is missing.");
   let reports=[];
-  if(profile?.app_role==="clerk"){const safe=await db.rpc("clerk_search_incident_reports");if(safe.error)return alert(safe.error.message);const row=(safe.data||[]).find(x=>String(x.cad)===String(cad));reports=Array.isArray(row?.reports)?row.reports:[];}
-  else{const incident=await db.from("incidents").select("reports").eq("cad",cad).maybeSingle();if(incident.error||!incident.data)return alert(incident.error?.message||"Incident not found.");reports=Array.isArray(incident.data.reports)?incident.data.reports:[];}
+  const incident=await db.from("incidents").select("reports").eq("cad",cad).maybeSingle();if(incident.error||!incident.data)return alert(incident.error?.message||"Incident not found.");reports=Array.isArray(incident.data.reports)?incident.data.reports:[];
   const idx=reports.findIndex(x=>String(x?.report_id||"")===String(reportId));
   if(idx<0)return alert("Report not found.");
   return adminSubmitReport(cad,idx);
