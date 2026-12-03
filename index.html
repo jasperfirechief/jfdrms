@@ -2931,6 +2931,44 @@ function buildNerisPayload(data){
     }
   }
 
+  const hazardRows=Array.isArray(data.hazards)?data.hazards:[];
+  const electricalRows=hazardRows.filter(x=>x&&x.type==="Electrical Hazard"&&x.electrical_type);
+  if(electricalRows.length){
+    payload.electric_hazards=electricalRows.map(x=>{
+      const item={type:x.electrical_type};
+      if(["SOURCE","TARGET","UNKNOWN"].includes(x.source_or_target))item.source_or_target=x.source_or_target;
+      if(String(x.electrical_type).startsWith("ELECTRIC_VEHICLE||")&&(x.involved_in_crash==="Yes"||x.involved_in_crash==="No"))item.involved_in_crash=x.involved_in_crash==="Yes";
+      return item;
+    });
+  }
+  const powerRows=hazardRows.filter(x=>x&&x.type==="Power Generation"&&x.powergen_type);
+  if(powerRows.length){
+    payload.powergen_hazards=powerRows.map(x=>{
+      if(x.powergen_type==="PHOTOVOLTAICS"){
+        const pv={type:"PHOTOVOLTAICS"};
+        if(["SOURCE","TARGET"].includes(x.powergen_source_or_target))pv.source_or_target=x.powergen_source_or_target;
+        if(x.pv_type)pv.pv_type=x.pv_type;
+        return {pv_other:pv};
+      }
+      if(["NOT_APPLICABLE","OTHER","WIND_TURBINE"].includes(x.powergen_type))return {pv_other:{type:x.powergen_type}};
+      return null;
+    }).filter(Boolean);
+  }
+  const csst=hazardRows.find(x=>x&&x.type==="CSST");
+  if(csst){
+    const item={};
+    if(csst.ignition_source==="Yes"||csst.ignition_source==="No")item.ignition_source=csst.ignition_source==="Yes";
+    if(["Yes","No","Unknown"].includes(csst.lightning_suspected))item.lightning_suspected=csst.lightning_suspected.toUpperCase();
+    if(["Yes","No","Unknown"].includes(csst.grounded))item.grounded=csst.grounded.toUpperCase();
+    payload.csst_hazard=item;
+  }
+  const oxygen=hazardRows.find(x=>x&&x.type==="Medical Oxygen");
+  if(oxygen){
+    const presence={type:"PRESENT"};
+    if(oxygen.contributed_to_flame_spread==="Yes"||oxygen.contributed_to_flame_spread==="No")presence.contributed_to_flame_spread=oxygen.contributed_to_flame_spread==="Yes";
+    payload.medical_oxygen_hazard={presence};
+  }
+
   const primaryUse=data.rPrimaryUse||"";
   const secondaryUse=data.rSecondaryUse||"";
   const parseUse=v=>{const p=String(v||"").split("||");return p.length===2?{use_type:p[0],use_subtype:p[1]}:null};
