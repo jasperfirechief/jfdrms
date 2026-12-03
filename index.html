@@ -2861,7 +2861,7 @@ function buildNerisPayload(data){
     }).filter(m=>!!m.patient_care_evaluation);
   }
 
-  const exposureRows=(Array.isArray(data.exposures)?data.exposures:[]).filter(x=>x&&x.type&&x.damage);
+  const exposureRows=(Array.isArray(data.exposures)?data.exposures:[]).filter(x=>x&&x.type&&x.damage&&(!["EXTERNAL","EXTERNAL_EXPOSURE"].includes(String(x.type))||!!x.item_type));
   if(exposureRows.length){
     payload.exposures=exposureRows.map(x=>{
       const external=["EXTERNAL","EXTERNAL_EXPOSURE"].includes(String(x.type));
@@ -2869,13 +2869,13 @@ function buildNerisPayload(data){
       const exposurePoint=exposureLocation.point||null;
       delete exposureLocation.point;
       const item={
-        location_detail:external?{type:"EXTERNAL_EXPOSURE",item_type:x.item_type||"OBJECT_OTHER"}:{type:"INTERNAL_EXPOSURE"},
+        location_detail:external?{type:"EXTERNAL_EXPOSURE",item_type:x.item_type}:{type:"INTERNAL_EXPOSURE"},
         location:exposureLocation,
         damage_type:x.damage
       };
       if(exposurePoint)item.point=exposurePoint;
       const displaced=Number(x.displacement);
-      if(Number.isFinite(displaced)&&displaced>0)item.displacement_count=displaced;
+      if(Number.isFinite(displaced)&&displaced>0)item.displacement_count=Math.trunc(displaced);
       if(x.cause)item.displacement_causes=[x.cause];
       return item;
     });
@@ -2901,7 +2901,7 @@ function buildNerisPayload(data){
         if(["RESCUED_BY_FIREFIGHTER","RESCUED_BY_FF_RIT","EVAC_ASSISTED_BY_FIREFIGHTER"].includes(rescueType)){
           const removal=removalMap[x.removal];
           if(removal)row.rescue={ffrescue_or_nonffrescue:{type:rescueType,removal_or_nonremoval:removal}};
-        }else if(!firefighter){
+        }else{
           row.rescue={ffrescue_or_nonffrescue:{type:rescueType}};
         }
       }
@@ -3596,7 +3596,7 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
     box.innerHTML=arr.map((x,i)=>{
       const head='<div class="border rounded-xl p-3 mb-2 bg-white"><div class="flex justify-between items-center"><b>'+({exposures:"Exposure",casualties:"Casualty",hazards:"Hazard",rescues:"Rescue / Evacuation",vehicles:"Vehicle"}[key]||"Item")+' '+(i+1)+'</b><button type="button" onclick="jfdRemoveRepeat(&quot;'+key+'&quot;,'+i+')" class="text-red-600 font-bold">Remove</button></div>';
       let body="";
-      if(key==="exposures")body='<div class="grid md:grid-cols-2 gap-2 mt-2">'+input(i,"location","Exposure Location",x.location||"") +selectField(i,"type","Exposure Type",x.type||"",[{value:"EXTERNAL",label:"External"},{value:"INTERNAL",label:"Internal"}])+selectField(i,"item_type","External Property Type",x.item_type||"OBJECT_OTHER",[{value:"STRUCTURE",label:"Structure"},{value:"VEHICLE",label:"Vehicle"},{value:"OUTDOOR_ENVIRONMENT",label:"Outdoor Environment"},{value:"OBJECT_OTHER",label:"Other Object"}])+input(i,"displacement","People Displaced",x.displacement??"0","number")+selectField(i,"cause","Cause for Displacement",x.cause||"",NERIS_DISPLACE_CAUSES)+selectField(i,"damage","Exposure Damage",x.damage||"",[{value:"NO_DAMAGE",label:"No Damage"},{value:"MINOR_DAMAGE",label:"Minor Damage"},{value:"MODERATE_DAMAGE",label:"Moderate Damage"},{value:"MAJOR_DAMAGE",label:"Major Damage"}])+'</div>';
+      if(key==="exposures")body='<div class="grid md:grid-cols-2 gap-2 mt-2">'+input(i,"location","Exposure Location",x.location||"") +selectField(i,"type","Exposure Type",x.type||"",[{value:"EXTERNAL",label:"External"},{value:"INTERNAL",label:"Internal"}])+selectField(i,"item_type","External Property Type",x.item_type||"",[{value:"STRUCTURE",label:"Structure"},{value:"VEHICLE",label:"Vehicle"},{value:"OUTDOOR_ENVIRONMENT",label:"Outdoor Environment"},{value:"OBJECT_OTHER",label:"Other Object"}])+input(i,"displacement","People Displaced",x.displacement??"0","number")+selectField(i,"cause","Cause for Displacement",x.cause||"",NERIS_DISPLACE_CAUSES)+selectField(i,"damage","Exposure Damage",x.damage||"",[{value:"NO_DAMAGE",label:"No Damage"},{value:"MINOR_DAMAGE",label:"Minor Damage"},{value:"MODERATE_DAMAGE",label:"Moderate Damage"},{value:"MAJOR_DAMAGE",label:"Major Damage"}])+'</div>';
       else if(key==="casualties")body='<div class="grid md:grid-cols-2 gap-2 mt-2">'+selectField(i,"ff","Person Type",x.ff||"",["Firefighter","Non-Firefighter"])+input(i,"dob","Birth Month & Year",x.dob||"")+selectField(i,"gender","Gender",x.gender||"",["Male","Female","Transgender Male","Transgender Female","Other","Unknown"])+selectField(i,"race","Race",x.race||"",["American Indian or Alaska Native","Asian","Black or African American","Middle Eastern or North African","Hispanic or Latino","Native Hawaiian or Pacific Islander","White","Other","Unknown"])+selectField(i,"status","Casualty Type",x.status||"",["Uninjured","Injured Nonfatal","Injured Fatal"])+selectField(i,"rescue","Rescue Outcome",x.rescue||"",["Rescued By Firefighter","Rescued By Firefighter RIT","Rescued By Non-firefighter","Evacuation Assisted By Firefighter","Self-Evacuation","No Rescue Needed"])+selectField(i,"removal","Removal Type",x.removal||"",["Removal from Structure","Disentanglement","Extrication","Other","Recovery"])+'</div>';
       else if(key==="rescues")body='<div class="grid md:grid-cols-2 gap-2 mt-2">'+selectField(i,"type","NERIS Rescue Type",x.type||"",NERIS_INCIDENT_TYPES.filter(o=>String(o.value||"").startsWith("RESCUE|")))+input(i,"rescued","Persons Rescued",x.rescued||"0","number")+input(i,"removed","Persons Removed From Danger",x.removed||"0","number")+input(i,"evacuated","Persons Evacuated",x.evacuated||"0","number")+input(i,"sheltered","Persons Sheltered in Place",x.sheltered||"0","number")+area(i,"details","Rescue / Evacuation Details",x.details||"")+'</div>';
       else if(key==="vehicles")body='<div class="grid md:grid-cols-3 gap-2 mt-2">'+input(i,"make","Make",x.make||"")+input(i,"model","Model",x.model||"")+input(i,"year","Year",x.year||"","number")+input(i,"vin","License Plate / VIN",x.vin||"")+input(i,"owner","Owner",x.owner||"")+input(i,"insurance","Insurance Company",x.insurance||"")+'</div>';
