@@ -12,10 +12,10 @@ body{background:#f1f5f9;color:#0f172a;font-family:Arial,sans-serif}.card{backgro
 <body>
 <div id="loginView" class="min-h-screen flex items-center justify-center p-4">
  <form id="loginForm" class="card w-full max-w-md p-7">
-  <div class="text-center mb-6"><div class="text-red-800 font-black tracking-widest text-sm">JASPER FIRE DEPARTMENT</div><h1 class="text-2xl font-black mt-2">JFD STAFFING</h1><p class="text-sm text-slate-500 mt-1">Enter your department email and password, then install.</p></div>
+  <div class="text-center mb-6"><div class="text-red-800 font-black tracking-widest text-sm">JASPER FIRE DEPARTMENT</div><h1 class="text-2xl font-black mt-2">JFD STAFFING</h1><p class="text-sm text-slate-500 mt-1">Sign in with your department email and password to open the staffing calendar.</p></div>
   <label class="block text-sm font-semibold mb-3">Email<input id="email" type="email" autocomplete="username" required class="mt-1 w-full border rounded-lg p-3"></label>
   <label class="block text-sm font-semibold mb-4">Password<input id="password" type="password" autocomplete="current-password" required class="mt-1 w-full border rounded-lg p-3"></label>
-  <button id="installBtn" type="submit" class="w-full bg-red-800 text-white rounded-lg p-3 font-bold">Install</button><p id="loginError" class="text-red-700 text-sm mt-3"></p><p id="installHelp" class="text-slate-500 text-xs mt-2" aria-live="polite"></p>
+  <button id="installBtn" type="submit" class="w-full bg-red-800 text-white rounded-lg p-3 font-bold">Sign In</button><button id="installAppBtn" type="button" class="w-full mt-2 border border-slate-300 rounded-lg p-3 font-bold">Install App</button><p id="loginError" class="text-red-700 text-sm mt-3"></p><p id="installHelp" class="text-slate-500 text-xs mt-2" aria-live="polite"></p>
  </form>
 </div>
 <div id="appView" class="hidden min-h-screen">
@@ -139,9 +139,10 @@ async function promptInstall(){
  if(help)help.textContent=/iPhone|iPad|iPod/i.test(ua)?"In Safari, tap Share, then Add to Home Screen.":/Android/i.test(ua)?"In Chrome, open the menu (⋮), then tap Install app or Add to Home screen.":"In Chrome or Edge, use the install icon in the address bar, or open the browser menu and choose Install JFD STAFFING.";
  return false;
 }
+$("installAppBtn").onclick=promptInstall;
 
 window.addEventListener("appinstalled",()=>{const h=$("installHelp");if(h)h.textContent="JFD STAFFING was installed successfully.";});
-$("loginForm").onsubmit=async e=>{e.preventDefault();const button=$("installBtn");button.disabled=true;button.textContent="Opening installer…";$("loginError").textContent="";try{const installTask=promptInstall();const {data,error}=await db.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error)throw error;await initialize(data.user);await installTask;}catch(error){$("loginError").textContent=error.message;button.disabled=false;button.textContent="Install";}}
+$("loginForm").onsubmit=async e=>{e.preventDefault();const button=$("installBtn");button.disabled=true;button.textContent="Signing in…";$("loginError").textContent="";try{const {data,error}=await db.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error)throw error;await initialize(data.user);}catch(error){$("loginError").textContent=error.message;button.disabled=false;button.textContent="Sign In";}}
 async function initialize(user){me=user;const p=await db.from("users").select("*").eq("user_id",user.id).maybeSingle();if(p.error)throw p.error;if(!p.data?.active)throw Error("Your RMS account is inactive.");profile=p.data;const person=await db.from("personnel").select("id,active").eq("auth_user_id",user.id).maybeSingle();if(person.error)throw person.error;if(!person.data?.active)throw Error("Your personnel account is inactive.");personnelId=person.data.id;$("loginView").classList.add("hidden");$("appView").classList.remove("hidden");$("userLabel").textContent=(profile.first_name||"")+" "+(profile.last_name||"")+" · "+profile.app_role.toUpperCase();cursor=new Date(selected+"T12:00:00");await refreshAll();await initStaffingTools();startStaffRealtime()}
 $("logoutBtn").onclick=async()=>{if(staffRealtimeChannel)await db.removeChannel(staffRealtimeChannel);staffRealtimeChannel=null;await db.auth.signOut({scope:"local"});location.reload()};
 $("prev").onclick=async()=>{cursor=new Date(cursor.getFullYear(),cursor.getMonth()-1,1);await loadMonth()};
