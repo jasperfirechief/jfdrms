@@ -2728,13 +2728,14 @@ function nerisCadDispatchTimestamp(data){
   if(date&&clock)return jfdCentralIso(date+"T"+clock)||null;
   return null;
 }
-function buildNerisLocation(value,lat,lng){
+function buildNerisLocation(value,lat,lng,placeType){
   const raw=String(value||"").trim();
   const parts=raw.split(",").map(x=>x.trim()).filter(Boolean);
   const first=parts.shift()||"";
   const streetMatch=first.match(/^([^\s]+)\s+(.+)$/);
   const loc={country:"US",state:"AL"};
-  if(streetMatch){loc.number=String(streetMatch[1]);loc.street=streetMatch[2];}
+  if(placeType)loc.place_type=placeType;
+  if(streetMatch){loc.complete_number=String(streetMatch[1]);loc.street=streetMatch[2];}
   else if(first)loc.street=first;
   if(parts[0]){
     loc.postal_community=parts[0];
@@ -2758,7 +2759,7 @@ function buildNerisPayload(data){
   const selectedTypes=Array.isArray(data.incident_types)?data.incident_types.filter(Boolean):[];
   const primaryType=data.rPrimaryIncidentType||data.rNerisType||data.rIncidentType||selectedTypes[0]||"";
   const incidentTypes=[primaryType,...selectedTypes.filter(x=>x!==primaryType),...(data.rSecondaryIncidentType?[data.rSecondaryIncidentType]:[])].filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i);
-  const location=buildNerisLocation(data.rLocation,data.rLatitude,data.rLongitude);
+  const location=buildNerisLocation(data.rLocation,data.rLatitude,data.rLongitude,data.rLocationType);
   const point=location.point||null;
   delete location.point;
   const units=(data.responding_apparatus||[]).filter(u=>u&&u.unit_number).map(u=>{
@@ -2868,7 +2869,7 @@ function buildNerisPayload(data){
   if(exposureRows.length){
     payload.exposures=exposureRows.map(x=>{
       const external=["EXTERNAL","EXTERNAL_EXPOSURE"].includes(String(x.type));
-      const exposureLocation=buildNerisLocation(x.location||data.rLocation,data.rLatitude,data.rLongitude);
+      const exposureLocation=buildNerisLocation(x.location||data.rLocation,data.rLatitude,data.rLongitude,x.place_type||data.rLocationType);
       const exposurePoint=exposureLocation.point||null;
       delete exposureLocation.point;
       const item={
@@ -3647,7 +3648,7 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
     setTimeout(()=>{jfdRenderIncidentTypes();jfdRenderActionControls();jfdUpdateConditionalReportSections();jfdUpdateNerisRequirements();jfdSyncResponseDates();},0);
     
     h+='<div id="jfdFireDetailsSection">'+fireDetails(i,d)+'</div>';
-    h+='<div id="jfdHazardSection">'+card("Hazardous Situation Details",'<div class="grid md:grid-cols-2 gap-3"><label class="text-sm font-semibold">Hazardous Situation Disposition<span class="ml-2 text-[10px] font-black uppercase text-red-700">NERIS Required when HazSit</span><select id="rHazDisposition" class="w-full border rounded p-2 mt-1"><option value="">Select...</option><option value="COMPLETED_FIRE_SERVICE_ONLY">Completed Fire Service Only</option><option value="REFERRED_TO_OTHER_AGENCY">Referred To Other Agency</option><option value="OTHER">Other</option></select></label><label class="text-sm font-semibold">People Evacuated<span class="ml-2 text-[10px] font-black uppercase text-red-700">NERIS Required when HazSit</span><input id="rHazEvacuated" type="number" min="0" value="" class="w-full border rounded p-2 mt-1"></label><label class="text-sm font-semibold">Chemical Name(s)<input id="rChemicalName" class="w-full border rounded p-2 mt-1"></label><label class="text-sm font-semibold">Chemical DOT Class(es)<input id="rChemicalClass" class="w-full border rounded p-2 mt-1"></label><label class="text-sm font-semibold">Chemical Release Occurred<select id="rChemicalRelease" class="w-full border rounded p-2 mt-1"><option value="">Select...</option><option value="Yes">Yes</option><option value="No">No</option></select></label></div>');
+    h+='<div id="jfdHazardSection">'+card("Hazardous Situation Details",'<div class="grid md:grid-cols-2 gap-3"><label class="text-sm font-semibold">Hazardous Situation Disposition<span class="ml-2 text-[10px] font-black uppercase text-red-700">NERIS Required when HazSit</span><select id="rHazDisposition" class="w-full border rounded p-2 mt-1"><option value="">Select...</option><option value="COMPLETED_FIRE_SERVICE_ONLY">Completed Fire Service Only</option><option value="COMPLETED_WITH_FIRE_SERVICE_PRESENT">Completed With Fire Service Present</option><option value="RELEASED_TO_COUNTY_AGENCY">Released To County Agency</option><option value="RELEASED_TO_FEDERAL_AGENCY">Released To Federal Agency</option><option value="RELEASED_TO_LOCAL_AGENCY">Released To Local Agency</option><option value="RELEASED_TO_PRIVATE_AGENCY">Released To Private Agency</option><option value="RELEASED_TO_PROPERTY_OWNER">Released To Property Owner</option><option value="RELEASED_TO_STATE_AGENCY">Released To State Agency</option></select></label><label class="text-sm font-semibold">People Evacuated<span class="ml-2 text-[10px] font-black uppercase text-red-700">NERIS Required when HazSit</span><input id="rHazEvacuated" type="number" min="0" value="" class="w-full border rounded p-2 mt-1"></label><label class="text-sm font-semibold">Chemical Name(s)<input id="rChemicalName" class="w-full border rounded p-2 mt-1"></label><label class="text-sm font-semibold">Chemical DOT Class(es)<input id="rChemicalClass" class="w-full border rounded p-2 mt-1"></label><label class="text-sm font-semibold">Chemical Release Occurred<select id="rChemicalRelease" class="w-full border rounded p-2 mt-1"><option value="">Select...</option><option value="Yes">Yes</option><option value="No">No</option></select></label></div>');
 
     h+='</div>';
     h+=repeatedSection("Exposures","exposures","Exposure",window.jfdRepeats.exposures,x=>x);
