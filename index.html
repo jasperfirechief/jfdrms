@@ -1433,10 +1433,13 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
     if(String(hazmatSource.rHazEvacuated??"").trim()==="")errors.push("People Evacuated is required for HazSit incidents (enter 0 if none).");
     const chemNames=String(hazmatSource.rChemicalName||"").split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
     const chemClasses=String(hazmatSource.rChemicalClass||"").split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
-    if(chemNames.length&&(!chemClasses.length||!hazmatSource.rChemicalRelease))errors.push("Complete the DOT class and release status for each reported chemical.");
+    const validDotClass=value=>/^(?:CLASS\\s*)?[1-9]$/i.test(String(value||"").trim())||["CORROSIVES","EXPLOSIVES","FLAMMABLE_LIQUIDS","FLAMMABLE_SOLIDS","GASES","MISCELLANEOUS_DANGEROUS_SUBSTANCES","OXIDIZERS","POISONS_AND_ETIOLOGIC_MATERIALS","RADIOACTIVE_MATERIALS"].includes(String(value||"").trim().toUpperCase());
+    if(chemNames.length&&(!chemClasses.length||chemClasses.some(x=>!validDotClass(x))||!hazmatSource.rChemicalRelease))errors.push("Complete each chemical with a valid DOT hazard class and release status.");
   }
   const patientRows=all.flatMap(x=>Array.isArray(x.patients)?x.patients:[]);
   if(patientRows.some(x=>x&&!(x.evaluation||x.patientCareEvaluation||x.careProvided==="yes"||x.careProvided==="no")))errors.push("Select Care Provided? for each patient so the required NERIS patient-care evaluation can be mapped.");
+  const casualtyBirths=all.flatMap(x=>Array.isArray(x.casualties)?x.casualties:[]);
+  if(casualtyBirths.some(x=>x&&x.dob&&!/^\\d{2}\\/\\d{4}$/.test(String(x.dob).trim())))errors.push("Enter casualty birth month and year in MM/YYYY format.");
   const actionRows=all.flatMap(x=>Array.isArray(x.actions_taken)?x.actions_taken:[]);
   if(all.some(x=>x.action_taken===true)&&actionRows.length===0)errors.push("Select at least one action taken, or choose No Action Taken.");
   if(all.some(x=>x.no_action_taken===true&&!x.rNoActionReason))errors.push("Select a No Action Reason.");
