@@ -75,26 +75,7 @@ async function loadDetails(){
   if(a.error)throw a.error;
   regular='<div class="space-y-2">'+(a.data||[]).map(x=>'<div class="border rounded-lg p-3"><b>'+esc(x.stations?.station_name||"Station")+' · '+esc(x.apparatus?.unit_number||"Apparatus")+'</b><div class="text-sm text-slate-600 mt-1">'+(x.daily_personnel_assignments||[]).filter(p=>jfdCanViewTestAccounts()||!["ff@test.com","officer@test.com"].includes(String(p.personnel?.email||"").toLowerCase())).map(p=>esc((p.personnel?.first_name||"")+" "+(p.personnel?.last_name||""))+" · "+esc(p.assignment_role)+" · "+esc(p.scheduled_start_time&&p.scheduled_end_time?String(p.scheduled_start_time).slice(0,5)+"–"+String(p.scheduled_end_time).slice(0,5):"0700–0700")).join(", ")+'</div></div>').join("")+'</div>';
  }
- let signoff='';
- if(r.data?.completed_at){
-  signoff='<div class="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800"><b>Daily staffing completed ✓</b><div>Signed by '+esc(r.data.completed_by_name||"Officer/Admin")+' · '+esc(new Date(r.data.completed_at).toLocaleString())+'</div></div>';
- }else if(r.data&&["admin","officer"].includes(profile.app_role)){
-  signoff='<div class="mt-4"><button id="completeDailyStaffing" class="rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white">Complete Daily Staffing</button><p class="text-xs text-slate-500 mt-1">Sign off after reviewing this date and shift. Any later staffing change will clear the sign-off.</p></div>';
- }else if(r.data){
-  signoff='<p class="mt-4 text-sm text-amber-700">Daily staffing has not yet been signed off.</p>';
- }
- $("details").innerHTML='<h2 class="font-black text-lg mb-3">'+selected+' · '+shift+' Shift</h2><h3 class="font-bold mb-2">Daily Staffing</h3>'+regular+signoff;
- const completeButton=$("completeDailyStaffing");
- if(completeButton)completeButton.onclick=async()=>{
-  if(!confirm("Confirm that you reviewed and completed daily staffing for "+selected+" · "+shift+" Shift?"))return;
-  completeButton.disabled=true;completeButton.textContent="Saving sign-off…";
-  try{
-   const fullName=[profile.first_name,profile.last_name].filter(Boolean).join(" ")||me.email||"Officer/Admin";
-   const saved=await db.from("daily_staffing").update({completed_at:new Date().toISOString(),completed_by_user_id:me.id,completed_by_name:fullName}).eq("staffing_id",r.data.staffing_id).select("staffing_id").single();
-   if(saved.error)throw saved.error;
-   await loadMonth();await loadDetails();
-  }catch(e){alert("Could not save sign-off: "+e.message);completeButton.disabled=false;completeButton.textContent="Complete Daily Staffing"}
- };
+ $("details").innerHTML='<h2 class="font-black text-lg mb-3">'+selected+' · '+shift+' Shift</h2><h3 class="font-bold mb-2">Daily Staffing</h3>'+regular;
 }
 function staffShiftForDate(date){return shiftFor(date)}
 async function getOrCreateStaffing(date,shift){const q=await db.from("daily_staffing").select("staffing_id").eq("staffing_date",date).eq("shift",shift).maybeSingle();if(q.error)return {error:q.error};if(q.data)return {data:q.data};const n=await db.from("daily_staffing").insert({staffing_date:date,shift,managed_by_user_id:me.id}).select("staffing_id").single();return n.error?{error:n.error}:{data:n.data}}
