@@ -1603,7 +1603,7 @@ async function renderStaffCalendar(){
   const clerkMode=profile?.app_role==="clerk";
   let clerkRows=[];
   if(clerkMode){try{clerkRows=(await clerkStaffingRequest({view:"month",from,to})).rows||[]}catch(error){grid.innerHTML='<div class="col-span-7 text-sm text-amber-700 p-2">'+esc(error.message||String(error))+'</div>';return}}
-  const q=clerkMode?{data:clerkRows,error:null}:(db?await db.from("daily_staffing").select("staffing_id,staffing_date,shift").gte("staffing_date",from).lte("staffing_date",to):{data:[],error:null});
+  const q=clerkMode?{data:clerkRows,error:null}:(db?await db.from("daily_staffing").select("staffing_id,staffing_date,shift,completed_at,leave_swap_completed_at").gte("staffing_date",from).lte("staffing_date",to):{data:[],error:null});
   if(token!==staffCalendarRequest)return;
   let eventMap={};try{const eb=await getSpecialEvents(from,to);for(const e of eb.events||[])(eventMap[e.event_date]??=[]).push(e)}catch(err){console.warn("Special event calendar fetch failed",err)}
   let shiftEventMap={};try{const se=await getShiftCalendarEvents(from,to);for(const e of se||[])(shiftEventMap[e.event_date]??=[]).push(e)}catch(err){console.warn("Scheduled shift event calendar fetch failed",err)}
@@ -1619,7 +1619,7 @@ async function renderStaffCalendar(){
   }
   const assignmentsByStaffing=new Map();
   assignedRows.forEach(x=>{const id=Number(x.staffing_id);if(!assignmentsByStaffing.has(id))assignmentsByStaffing.set(id,[]);assignmentsByStaffing.get(id).push(x)});
-  const completeRows=clerkMode?staffingRows.filter(x=>x.complete):staffingRows.filter(x=>staffingAssignmentsComplete(assignmentsByStaffing.get(Number(x.staffing_id))||[]));
+  const completeRows=clerkMode?staffingRows.filter(x=>x.complete):staffingRows.filter(x=>staffingAssignmentsComplete(assignmentsByStaffing.get(Number(x.staffing_id))||[])&&!!x.completed_at&&!!x.leave_swap_completed_at);
   staffCalendarRecords=new Set(completeRows.map(x=>String(x.staffing_date).slice(0,10)));
   const completeIds=completeRows.map(x=>x.staffing_id).filter(Boolean);
   const eventCounts=new Map();
