@@ -4100,7 +4100,7 @@ window.jfdCancelEnRoute=async function(payload){
  if(dr.error)throw new Error(dr.error.message);if(!dr.data)throw new Error("Incident detail record not found.");
  if(["complete","awaiting_neris"].includes(String(dr.data.status||"")))throw new Error("This incident has already been completed.");
  const now=new Date().toISOString(),reportId=crypto.randomUUID();
- const shiftDate=String(payload.date||"").slice(0,10);if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(shiftDate))throw new Error("Incident date is missing or invalid.");
+ const shiftDate=String(payload.date||"").slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(shiftDate))throw new Error("Incident date is missing or invalid.");
  const scheduleDate=Number(dispatch.slice(0,2))<7?(()=>{const d=new Date(shiftDate+"T12:00:00Z");d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);})():shiftDate;
  const scheduledShift=staffShiftForDate(scheduleDate);
  const verifiedByName=[me?.first_name,me?.last_name].filter(Boolean).join(" ")||"JFD RMS user";
