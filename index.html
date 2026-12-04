@@ -4100,7 +4100,11 @@ window.jfdCancelEnRoute=async function(payload){
  if(dr.error)throw new Error(dr.error.message);if(!dr.data)throw new Error("Incident detail record not found.");
  if(["complete","awaiting_neris"].includes(String(dr.data.status||"")))throw new Error("This incident has already been completed.");
  const now=new Date().toISOString(),reportId=crypto.randomUUID();
- const data={cancelledEnRoute:{date:payload.date||"",shift:payload.shift||"",callType:payload.callType||"",incidentType:payload.incidentType||"",location:payload.location||ir.data.location||"",dispatchTime:dispatch,cancelledTime:cancelled,apparatus:payload.apparatus,reason,verifiedAt:now,verifiedBy:(me?.id||null),verifiedByName:[me?.first_name,me?.last_name].filter(Boolean).join(" ")}};
+ const shiftDate=String(payload.date||"").slice(0,10);if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(shiftDate))throw new Error("Incident date is missing or invalid.");
+ const scheduleDate=Number(dispatch.slice(0,2))<7?(()=>{const d=new Date(shiftDate+"T12:00:00Z");d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);})():shiftDate;
+ const scheduledShift=staffShiftForDate(scheduleDate);
+ const verifiedByName=[me?.first_name,me?.last_name].filter(Boolean).join(" ")||"JFD RMS user";
+ const data={cancelledEnRoute:{date:shiftDate,shift:scheduledShift,callType:payload.callType||"",incidentType:payload.incidentType||"",location:payload.location||ir.data.location||"",dispatchTime:dispatch,cancelledTime:cancelled,apparatus:payload.apparatus,reason,verifiedAt:now,verifiedBy:verifiedByName,verifiedById:(me?.id||null),verifiedByName}};
  const report={report_id:reportId,report_type:"cancelled_en_route",status:"complete",data,created_at:now,updated_at:now,finished_at:now,created_by:me?.id||null};
  const reports=Array.isArray(ir.data.reports)?ir.data.reports.slice():[];
  if(reports.some(x=>x?.report_type==="cancelled_en_route"))throw new Error("A Cancelled En Route record already exists for this incident.");
