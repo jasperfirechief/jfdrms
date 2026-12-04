@@ -735,7 +735,7 @@ let page,y,pageNo=0;
        section("Patient Refusal / Release");
        field("Refusal Type",refusalType);
        if(hasVal(p.recommendedCare)||hasVal(p.refusalRecommendations)||hasVal(p.refusedServices))field("Recommended Care / Transport",firstVal(p.recommendedCare,p.refusalRecommendations,p.refusedServices));
-       if(p.signatureRefused||p.patientRefusedSignature)field("Signature Status","Patient / representative declined to sign.");
+       if(p.signatureRefused||p.patientRefusedSignature)field("Signature Status","Patient / representative unable to sign; witness documentation follows when entered.");
        // Keep the approved refusal disclaimer and signature together as one readable block.
        const refusalDisclaimer="By signing below, I acknowledge that the recommended medical evaluation, treatment, and/or transportation was explained to me; that I was advised of the potential risks and consequences of refusing, including worsening illness or injury, permanent disability, or death; and that I had an opportunity to ask questions. I understand that the patient’s condition may worsen and that I may call 911 if the condition changes or I reconsider. I voluntarily refuse the recommended care and/or transportation.";
        const disclaimerLines=wrapLines(refusalDisclaimer,F.reg,8.4,usable-28);
@@ -744,7 +744,7 @@ let page,y,pageNo=0;
        const signer=firstVal(p.refusalSigner,p.patientSigner,p.guardianName,p.name,"Not recorded");
        const relationship=firstVal(p.guardianRelationship,p.signerRelationship,"Patient");
        const minorPatientLines=Array.isArray(p.minorPatients)?p.minorPatients.filter(x=>hasVal(x?.name)||hasVal(x?.dob)).map(x=>[x.name,dateText(x.dob)].filter(hasVal).join(" — ")):[];
-       const cardHeight=22+disclaimerLines.length*11+(extraRiskLines.length?24+extraRiskLines.length*10:0)+(minorPatientLines.length?22+minorPatientLines.length*10:0)+28+57+14;
+       const cardHeight=22+disclaimerLines.length*11+(extraRiskLines.length?24+extraRiskLines.length*10:0)+(minorPatientLines.length?22+minorPatientLines.length*10:0)+28+57+14+(p.signatureRefused?52:0);
        ensure(cardHeight+8);
        const cardTop=y;
        page.drawRectangle({x:m,y:cardTop-cardHeight,width:usable,height:cardHeight,color:rgb(.985,.989,.994),borderWidth:.8,borderColor:MID});
@@ -772,6 +772,7 @@ let page,y,pageNo=0;
        if(String(p.signature||"").startsWith("data:image/png")){
          try{const bytes=Buffer.from(String(p.signature).split(",")[1],"base64"),img=await pdf.embedPng(bytes);page.drawImage(img,{x:m+12,y:cardY-39,width:210,height:30});}catch{}
        }else safeDrawText(page,p.signatureName||p.refusalSigner||"Electronic signature recorded",{x:m+12,y:cardY-25,font:F.reg,size:8.5,color:NAVY});
+       if(p.signatureRefused){cardY-=52;safeDrawText(page,"WITNESS",{x:m+10,y:cardY-7,font:F.bold,size:7,color:SLATE});safeDrawText(page,pretty(p.witnessName||"Not recorded"),{x:m+94,y:cardY-7,font:F.reg,size:8.2,color:NAVY});if(String(p.witnessSignature||"").startsWith("data:image/png")){try{const wb=Buffer.from(String(p.witnessSignature).split(",")[1],"base64"),wi=await pdf.embedPng(wb);page.drawImage(wi,{x:m+12,y:cardY-42,width:190,height:27});}catch{}}}
        y=cardTop-cardHeight-8;
      }else if(hasVal(p.dispositionNarrative)||hasVal(p.transferNarrative)||hasVal(p.patientSignatureName)||hasVal(p.signatureName)||hasVal(p.provider)||hasVal(p.signature)){
        section("Disposition / Transfer");
@@ -780,20 +781,21 @@ let page,y,pageNo=0;
        if(String(p.signature||"").startsWith("data:image/png")){try{const bytes=Buffer.from(String(p.signature).split(",")[1],"base64"),img=await pdf.embedPng(bytes);ensure(54);section("Patient / Representative Touchpad Signature");page.drawImage(img,{x:m+8,y:y-42,width:210,height:30});y-=50;}catch{field("Patient / Representative Signature","Signature image was recorded but could not be rendered.");}}
      }
      section("Report Identification");
-     twoCol(["Patient Record","Patient "+(i+1)+" of "+patients.length],["Completed By",firstVal(p.completedBy,p.reportCompletedBy,p.provider,"JFD RMS user")]);
+     twoCol(["Patient Record","Patient "+(i+1)+" of "+patients.length],["Completed By",firstVal(p.completedBy,p.reportCompletedBy,fd.completedBy,fd.rCompletedBy)]);
+     if(Array.isArray(fd.validationAcknowledgements)&&fd.validationAcknowledgements.length)field("Required Information Acknowledged as Unavailable",fd.validationAcknowledgements);
 
      currentTitle="PATIENT CARE REPORT";
      section("Patient Identification");
      twoCol(["Patient",p.name],["Date of Birth",dateText(p.dob)]);
-     twoCol(["Age",p.age],["Sex",firstVal(p.gender,p.sex)]);
+     twoCol(["Age",firstVal(p.age,(()=>{const dob=String(p.dob||"").slice(0,10),incidentDate=String(fd.rDate||incident.incident_date||incident.dispatch_time||"").slice(0,10);if(!dob||!incidentDate)return "";const b=new Date(dob+"T12:00:00"),d=new Date(incidentDate+"T12:00:00");if(Number.isNaN(b.getTime())||Number.isNaN(d.getTime()))return "";return Math.max(0,d.getFullYear()-b.getFullYear()-((d.getMonth()<b.getMonth()||(d.getMonth()===b.getMonth()&&d.getDate()<b.getDate()))?1:0))})())],["Sex",firstVal(p.gender,p.sex)]);
      if(hasVal(p.address))field("Patient Address",p.address);
      if(hasVal(p.phone)||hasVal(incident.cad)||hasVal(fd.rCad))twoCol(["Patient Phone",p.phone],["Incident / CAD",firstVal(incident.cad,fd.rCad)]);
-     section("Assessment / Presentation");
+     section("Patient Information");
      if(hasVal(p.chief)||hasVal(p.complaint))field("Chief Complaint / Reason for Response",firstVal(p.chief,p.complaint));
      if(hasVal(p.injury)||hasVal(p.complaint))field("Injury / Medical Complaint",firstVal(p.injury,p.complaint));
-     if(hasVal(p.presentation)||hasVal(p.narrative))fullText("Presentation / Brief Narrative",firstVal(p.presentation,p.narrative));
-     section("Clinical Assessment");
-     if(p.careProvided===true||p.careProvided===false||hasVal(p.evaluation))field("Patient Care Provided",p.careProvided===true?"Evaluated and cared for":p.careProvided===false?"Evaluated, no care required":p.evaluation);
+     if(hasVal(p.presentation))fullText("Presentation / Brief Narrative",p.presentation);
+     if(hasVal(p.careNarrative))field("Treatment / Care Provided",p.careNarrative);
+     else if(p.careProvided===true||p.careProvided===false||hasVal(p.evaluation))field("Care Provided",p.careProvided===true?"Care provided":p.careProvided===false?"No care provided":p.evaluation);
      const vitals=p.vitals||{};
      if(vitals && Object.keys(vitals).length){
        const rawRows=Array.isArray(vitals)?vitals:
