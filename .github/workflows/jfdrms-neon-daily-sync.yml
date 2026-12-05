@@ -95,13 +95,20 @@ jobs:
               excluded.add((match.group(1).split(".")[-1].strip('"'), match.group(2).strip('"')))
           if not excluded:
               raise SystemExit("Could not identify auth.users foreign keys; refusing unfiltered restore.")
-          kept = skipped = 0
+          kept = skipped = publication_tables = 0
           with open(archive_path, encoding="utf-8") as source, open(output_path, "w", encoding="utf-8") as target:
               for line in source:
+                  # Supabase publication membership is platform configuration, not
+                  # application schema. Neon does not provide supabase_realtime.
+                  # Exclude only pg_restore TOC entries of type PUBLICATION TABLE.
+                  if re.search(r"\\bPUBLICATION TABLE\\b", line):
+                      publication_tables += 1
+                      skipped += 1
+                      continue
                   if " EVENT TRIGGER " in line:
                       skipped += 1
                       continue
-                  match = re.search(r"\bFK CONSTRAINT public (\S+) (\S+)", line)
+                  match = re.search(r"\\bFK CONSTRAINT public (\\S+) (\\S+)", line)
                   if match and (match.group(1), match.group(2)) in excluded:
                       skipped += 1
                       continue
@@ -109,7 +116,10 @@ jobs:
                   kept += 1
           if not kept:
               raise SystemExit("Filtered PostgreSQL restore list is empty.")
-          print(f"Archive validated; excluded {len(excluded)} auth.users foreign keys and Supabase event triggers.")
+          print(
+              f"Archive validated; excluded {len(excluded)} auth.users foreign keys, "
+              f"Supabase event triggers, and {publication_tables} publication-table entries."
+          )
           PY
           test -s "$RUNNER_TEMP/jfdrms-restore/restore-list.txt"
 
