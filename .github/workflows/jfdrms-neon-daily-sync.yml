@@ -101,14 +101,14 @@ jobs:
                   # Supabase publication membership is platform configuration, not
                   # application schema. Neon does not provide supabase_realtime.
                   # Exclude only pg_restore TOC entries of type PUBLICATION TABLE.
-                  if re.search(r"\\bPUBLICATION TABLE\\b", line):
+                  if re.search(r"\bPUBLICATION TABLE\b", line):
                       publication_tables += 1
                       skipped += 1
                       continue
                   if " EVENT TRIGGER " in line:
                       skipped += 1
                       continue
-                  match = re.search(r"\\bFK CONSTRAINT public (\\S+) (\\S+)", line)
+                  match = re.search(r"\bFK CONSTRAINT public (\S+) (\S+)", line)
                   if match and (match.group(1), match.group(2)) in excluded:
                       skipped += 1
                       continue
