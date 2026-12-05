@@ -153,6 +153,7 @@ async function makeIncidentPdf(incident) {
 
 async function makeStaffingPdf(date, rows, assignments, events, people, stations, apparatus, specialEvents=[]) {
   const sections=[];
+  const isTestAccount=p=>["ff@test.com","officer@test.com"].includes(String(p&&p.email||"").trim().toLowerCase());
   const personName=id=>{const p=(people||[]).find(x=>Number(x.id)===Number(id));return p?[p.first_name,p.last_name].filter(Boolean).join(" "):"Unknown employee"};
   const stationName=id=>(stations||[]).find(x=>Number(x.station_id)===Number(id))?.station_name||("Station "+id);
   const apparatusName=id=>(apparatus||[]).find(x=>Number(x.apparatus_id)===Number(id))?.unit_number||("Apparatus "+id);
@@ -169,7 +170,7 @@ async function makeStaffingPdf(date, rows, assignments, events, people, stations
       const stationApps=apps.filter(a=>Number(a.station_id)===stationId);
       section.rows.push(["",stationName(stationId)]);
       for(const a of stationApps){
-        const crew=a.daily_personnel_assignments||[];
+        const crew=(a.daily_personnel_assignments||[]).filter(p=>!isTestAccount(p.personnel));
         const roleOrder={driver:0,officer:1,firefighter:2};
         crew.sort((x,y)=>(roleOrder[x.assignment_role]??9)-(roleOrder[y.assignment_role]??9));
         const crewText=crew.map(p=>{
@@ -182,7 +183,7 @@ async function makeStaffingPdf(date, rows, assignments, events, people, stations
     }
     if(!apps.length)section.rows.push(["Station / apparatus assignments","No station/apparatus assignments saved."]);
     const shiftEvents=(events||[]).filter(e=>Number(e.staffing_id)===Number(r.staffing_id));
-    const shiftRoster=(people||[]).filter(p=>String(p.shift||"").toUpperCase()===String(r.shift||"").toUpperCase());
+    const shiftRoster=(people||[]).filter(p=>p.active!==false&&!isTestAccount(p)&&String(p.shift||"").toUpperCase()===String(r.shift||"").toUpperCase());
     const ptRoster=(people||[]).filter(p=>{
       const isPartTime=String(p.shift||"").toLowerCase().includes("part");
       const assigned=onDutyIds.has(Number(p.id));
@@ -209,7 +210,10 @@ async function makeStaffingPdf(date, rows, assignments, events, people, stations
       const replacement=e.replacement_personnel_id?personName(e.replacement_personnel_id):"";
       const kind=e.event_type==="swap"?"PERSONNEL SWAP":String(e.leave_type||"leave").replace(/_/g," ").toUpperCase();
       const duration=fmtShiftDuration(e);
-      const location=[e.station_id?stationName(e.station_id):"",e.apparatus_id?apparatusName(e.apparatus_id):""].filter(Boolean).join(" / ");
+      const replacementAssignment=e.event_type==="swap"?(apps.find(a=>(a.daily_personnel_assignments||[]).some(p=>Number(p.personnel_id)===Number(e.replacement_personnel_id)))):null;
+      const locationStation=e.station_id||replacementAssignment?.station_id;
+      const locationApparatus=e.apparatus_id||replacementAssignment?.apparatus_id;
+      const location=[locationStation?stationName(locationStation):"",locationApparatus?apparatusName(locationApparatus):""].filter(Boolean).join(" / ");
       const details=[person,replacement?("Swapped / covered by: "+replacement):"",location,duration,e.notes||""].filter(Boolean).join(" | ");
       section.rows.push([kind,details]);
     }
@@ -217,7 +221,7 @@ async function makeStaffingPdf(date, rows, assignments, events, people, stations
     sections.push(section);
   }
   const summaryRows=[
-    ["Assigned personnel (unique)",String(new Set((assignments||[]).flatMap(a=>(a.daily_personnel_assignments||[]).map(p=>Number(p.personnel_id)).filter(Boolean))).size)],
+    ["Assigned personnel (unique)",String(new Set((assignments||[]).flatMap(a=>(a.daily_personnel_assignments||[]).filter(p=>!isTestAccount(p.personnel)).map(p=>Number(p.personnel_id)).filter(Boolean))).size)],
     ["Personnel swaps",String(swapCount)],
     ["Sick leave entries",String(leaveCounts.sick)],
     ["Vacation leave entries",String(leaveCounts.vacation)],
@@ -558,9 +562,9 @@ async function handleManualShiftPackage(req,res,mode="email") {
     const staffingIds=(staffing||[]).map(x=>x.staffing_id).filter(Boolean);
     const staffingFilter=staffingIds.length?"&staffing_id=in.("+staffingIds.join(",")+")":"";
     const [staffAssignments,staffEvents,staffPeople,staffStations,staffApparatus]=staffingIds.length?await Promise.all([
-      supa("daily_app_assignments?select=staffing_id,station_id,apparatus_id,daily_personnel_assignments(assignment_role,personnel_id,personnel(first_name,last_name))"+staffingFilter),
+      supa("daily_app_assignments?select=staffing_id,station_id,apparatus_id,daily_personnel_assignments(assignment_role,personnel_id,personnel(first_name,last_name,email))"+staffingFilter),
       supa("daily_staffing_events?select=*"+staffingFilter+"&order=created_at"),
-      supa("personnel?select=id,first_name,last_name,shift"),
+      supa("personnel?select=id,first_name,last_name,shift,email,active"),
       supa("stations?select=station_id,station_name"),
       supa("apparatus?select=apparatus_id,unit_number")
     ]):[[],[],[],[],[]];
@@ -693,9 +697,9 @@ export default async function handler(req,res) {
     const staffingIds=(staffing||[]).map(x=>x.staffing_id).filter(Boolean);
     const staffingFilter=staffingIds.length?"&staffing_id=in.("+staffingIds.join(",")+")":"";
     const [staffAssignments,staffEvents,staffPeople,staffStations,staffApparatus]=staffingIds.length?await Promise.all([
-      supa("daily_app_assignments?select=staffing_id,station_id,apparatus_id,daily_personnel_assignments(assignment_role,personnel_id,personnel(first_name,last_name))"+staffingFilter),
+      supa("daily_app_assignments?select=staffing_id,station_id,apparatus_id,daily_personnel_assignments(assignment_role,personnel_id,personnel(first_name,last_name,email))"+staffingFilter),
       supa("daily_staffing_events?select=*"+staffingFilter+"&order=created_at"),
-      supa("personnel?select=id,first_name,last_name,shift"),
+      supa("personnel?select=id,first_name,last_name,shift,email,active"),
       supa("stations?select=station_id,station_name"),
       supa("apparatus?select=apparatus_id,unit_number")
     ]):[[],[],[],[],[]];
