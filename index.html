@@ -3049,7 +3049,7 @@ async function saveReportDraft(kind,silent=false){
   if(kind==="pcr" && !Array.isArray(data.patients)) data.patients=[];
   const reportType=kind==="pcr"?"pcr_neris_v2":"fire_neris_v2";
   const editingId=String(m?.dataset.reportId||"").trim();
-  const report={report_id:editingId||crypto.randomUUID(),report_type:reportType,status:"draft",data,updated_at:new Date().toISOString(),created_by:me?.id||null};
+  const report={report_id:editingId||crypto.randomUUID(),report_type:reportType,status:"draft",data,updated_at:new Date().toISOString(),finished_at:null,created_by:me?.id||null};
   if(incidentId){
     const existing=await db.from("incidents").select("reports").eq("cad",m.dataset.cad||"").maybeSingle();if(existing.error)throw new Error(existing.error.message);
     const reports=Array.isArray(existing.data?.reports)?existing.data.reports:[];
@@ -3135,10 +3135,13 @@ async function finishIncidentWorkflow(){
   if(!confirm("This incident can not be edited after finishing. Continue to finish incident?"))return;
   await saveReportDraft(window.currentReportKind);
   const r=await db.from("incidents").select("*,incident_details(*)").eq("cad",cad).maybeSingle();if(r.error||!r.data)throw new Error(r.error?.message||"Incident not found.");
-  const d=(r.data.incident_details||{})[0]||r.data.incident_details||{};if(["awaiting_neris","complete"].includes(String(d.status||"")))return alert("This incident has already been finished.");
-  const reports=Array.isArray(r.data.reports)?r.data.reports:[];if(!reports.length)return alert("Add at least one report before finishing the incident.");
+  const d=(r.data.incident_details||{})[0]||r.data.incident_details||{};
+  const reports=Array.isArray(r.data.reports)?r.data.reports:[];
+  const draftReports=reports.filter(rep=>rep?.report_type!=="cancelled_en_route"&&String(rep?.status||"draft")==="draft");
+  if(["awaiting_neris","complete"].includes(String(d.status||""))&&!draftReports.length)return alert("This incident has already been finished.");
+  if(!draftReports.length)return alert("There are no unfinished incident reports to finish.");
   const finalReports=[];
-  for(const rep of reports){const kind=String(rep.report_type||"").startsWith("pcr_")?"pcr":"fire",data=rep.data||{},validation=await validateIncidentForNeris(kind,data,incidentId,cad);if(!validation.ok)throw new Error(reportTypeLabel(rep)+" is not ready:\n\n"+validation.errors.join("\n"));const nc=await validateNerisPayloadWithApi(data);if(!nc.ok)throw new Error(reportTypeLabel(rep)+" has NERIS validation errors:\n\n"+nc.errors.join("\n"));finalReports.push({...rep,status:"ready_for_neris",updated_at:new Date().toISOString(),validation});}
+  for(const rep of reports){if(rep?.report_type==="cancelled_en_route"||String(rep?.status||"draft")!=="draft"){finalReports.push(rep);continue;}const kind=String(rep.report_type||"").startsWith("pcr_")?"pcr":"fire",data=rep.data||{},validation=await validateIncidentForNeris(kind,data,incidentId,cad);if(!validation.ok)throw new Error(reportTypeLabel(rep)+" is not ready:\n\n"+validation.errors.join("\n"));const nc=await validateNerisPayloadWithApi(data);if(!nc.ok)throw new Error(reportTypeLabel(rep)+" has NERIS validation errors:\n\n"+nc.errors.join("\n"));finalReports.push({...rep,status:"ready_for_neris",updated_at:new Date().toISOString(),finished_at:new Date().toISOString(),validation});}
   const upd=await db.from("incidents").update({reports:finalReports,updated_at:new Date().toISOString()}).eq("cad",cad);if(upd.error)throw new Error(upd.error.message);
   const st=await db.from("incident_details").update({status:"awaiting_neris",completed_at:new Date().toISOString(),report_by:me?.id||null}).eq("incident_id",incidentId);if(st.error)throw new Error(st.error.message);
   let packageEmail={ok:false};
@@ -3278,10 +3281,12 @@ async function loadIncidents(){
     const d=details.find(x=>Number(x.incident_id)===Number(i.incident_id)||x.cad===i.cad)||{};
     const reports=Array.isArray(i.reports)?i.reports:[];
     const reportCount=reports.length;
-    const draftReports=reports.filter(x=>String(x?.status||"draft")==="draft");
+    const draftReports=reports.filter(x=>String(x?.status||"draft")==="draft"&&x?.report_type!=="cancelled_en_route");
     const incidentStatus=String(d.status||"");
-    const locked=["awaiting_neris","complete"].includes(incidentStatus);
-    const cancelledEnRoute=reports.some(x=>x?.report_type==="cancelled_en_route");const status=cancelledEnRoute?"cancelled en route":(locked?"finished":(reportCount?"draft":"received"));
+    const hasUnfinishedReports=draftReports.length>0;
+    const locked=!hasUnfinishedReports&&["awaiting_neris","complete"].includes(incidentStatus);
+    const cancelledEnRoute=reports.some(x=>x?.report_type==="cancelled_en_route");
+    const status=hasUnfinishedReports?"draft":(locked?"finished":(cancelledEnRoute?"cancelled en route":(reportCount?"draft":"received")));
     const statusClass=locked?"bg-red-100 text-red-800":"bg-emerald-100 text-emerald-800";
     const narrative=(d.narrative||"").replace(/(^|\\n)DATE:\\s*[^\\n]*(\\n|$)/i,"$1").replace(/(^|\\n)TIME:\\s*[^\\n]*(\\n|$)/i,"$1").trim();
      const alertLocation=i.active911_raw?.alert?.normalized_message||{};const detailAddress=String(alertLocation.details||"").match(/\b\d{1,6}\s+[A-Za-z0-9.'-]+(?:\s+[A-Za-z0-9.'-]+){0,5}\s+(?:Road|Rd|Street|St|Avenue|Ave|Drive|Dr|Lane|Ln|Boulevard|Blvd|Highway|Hwy|Court|Ct|Circle|Cir|Way|Trail|Trl|Parkway|Pkwy)\b/i)?.[0]||"";const navLocation=[alertLocation.map_address,alertLocation.address,detailAddress,alertLocation.cross_street,i.location].map(v=>String(v||"").trim()).find(Boolean)||"";
