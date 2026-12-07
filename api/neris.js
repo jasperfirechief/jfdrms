@@ -30,8 +30,8 @@ function safeNerisAuthDiagnostic(data, rawText, response, endpoint) {
       for (const secret of [CLIENT_ID, CLIENT_SECRET]) {
         if (secret && safe.includes(secret)) safe = safe.split(secret).join("[redacted]");
       }
-      safe = safe.replace(/Bearer\\s+[^\\s,;]+/gi, "Bearer [redacted]")
-        .replace(/Basic\\s+[^\\s,;]+/gi, "Basic [redacted]")
+      safe = safe.replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+        .replace(/Basic\s+[^\s,;]+/gi, "Basic [redacted]")
         .slice(0, 500);
       details[key] = safe;
     }
