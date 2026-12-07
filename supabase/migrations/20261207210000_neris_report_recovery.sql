@@ -233,31 +233,32 @@ where exists (
     )
 );
 
--- Backfill response-unit timestamps from the report's saved apparatus snapshot.
--- Only fill NULL columns and match by the saved apparatus_id. The existing RMS
--- normalizer treats these date/time strings as UTC, so retain that interpretation.
+-- Backfill response-unit timestamps only when the saved value includes its own
+-- calendar date. These values are Central wall-clock times, not UTC timestamps.
+-- HH:mm-only values are intentionally left untouched because the saved snapshot
+-- does not reliably preserve a separate unit-event date across midnight.
 update public.incident_units iu
 set apparatus_id = coalesce(iu.apparatus_id, (a.value->>'apparatus_id')::bigint),
     enroute_time = coalesce(iu.enroute_time,
       case when length(a.value->'times'->>'enroute') >= 16
                  and substring(a.value->'times'->>'enroute', 5, 1) = '-'
                  and substring(a.value->'times'->>'enroute', 11, 1) = 'T'
-           then (a.value->'times'->>'enroute')::timestamp at time zone 'UTC' end),
+           then (a.value->'times'->>'enroute')::timestamp at time zone 'America/Chicago' end),
     on_scene_time = coalesce(iu.on_scene_time,
       case when length(a.value->'times'->>'on_scene') >= 16
                  and substring(a.value->'times'->>'on_scene', 5, 1) = '-'
                  and substring(a.value->'times'->>'on_scene', 11, 1) = 'T'
-           then (a.value->'times'->>'on_scene')::timestamp at time zone 'UTC' end),
+           then (a.value->'times'->>'on_scene')::timestamp at time zone 'America/Chicago' end),
     in_service_time = coalesce(iu.in_service_time,
       case when length(a.value->'times'->>'in_service') >= 16
                  and substring(a.value->'times'->>'in_service', 5, 1) = '-'
                  and substring(a.value->'times'->>'in_service', 11, 1) = 'T'
-           then (a.value->'times'->>'in_service')::timestamp at time zone 'UTC' end),
+           then (a.value->'times'->>'in_service')::timestamp at time zone 'America/Chicago' end),
     cancelled_time = coalesce(iu.cancelled_time,
       case when length(a.value->'times'->>'cancelled') >= 16
                  and substring(a.value->'times'->>'cancelled', 5, 1) = '-'
                  and substring(a.value->'times'->>'cancelled', 11, 1) = 'T'
-           then (a.value->'times'->>'cancelled')::timestamp at time zone 'UTC' end)
+           then (a.value->'times'->>'cancelled')::timestamp at time zone 'America/Chicago' end)
 from public.incident_details d
 join public.incidents i on i.cad = d.cad
 cross join lateral pg_catalog.jsonb_array_elements(coalesce(i.reports, '[]'::jsonb)) r(value)
