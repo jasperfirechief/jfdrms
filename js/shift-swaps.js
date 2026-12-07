@@ -149,7 +149,10 @@
   }
   async function addCalendarEvent(staffDate,shift,personId,replacementId,full,start,end,notes){
     const base=await getOrCreateStaffing(staffDate,shift);if(base.error)throw base.error;
-    const ins=await db.from("daily_staffing_events").insert({staffing_id:base.data.staffing_id,event_type:"swap",effective_date:staffDate,leave_start_date:null,leave_end_date:null,personnel_id:personId,replacement_personnel_id:replacementId,station_id:null,apparatus_id:null,leave_type:"swap",is_full_shift:full,start_time:full?null:start,end_time:full?null:end,notes,created_by:me.id}).select("event_id").maybeSingle();
+    const roster=await db.from("daily_app_assignments").select("station_id,apparatus_id,daily_personnel_assignments(personnel_id)").eq("staffing_id",base.data.staffing_id);
+    if(roster.error)throw roster.error;
+    const originalPosition=(roster.data||[]).find(row=>(row.daily_personnel_assignments||[]).some(person=>Number(person.personnel_id)===Number(personId)));
+    const ins=await db.from("daily_staffing_events").insert({staffing_id:base.data.staffing_id,event_type:"swap",effective_date:staffDate,leave_start_date:null,leave_end_date:null,personnel_id:personId,replacement_personnel_id:replacementId,station_id:originalPosition?.station_id??null,apparatus_id:originalPosition?.apparatus_id??null,leave_type:"swap",is_full_shift:full,start_time:full?null:start,end_time:full?null:end,notes,created_by:me.id}).select("event_id").maybeSingle();
     if(ins.error)throw ins.error;if(!ins.data?.event_id)throw new Error("Calendar entry was not returned after save.");return ins.data.event_id;
   }
   async function findSwapConflict(x){
