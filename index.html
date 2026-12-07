@@ -1760,7 +1760,9 @@ async function renderStaffingCalendarDetails(date,shift){
         }).join("")+'</div>';
       }).join("");
       const eventHtml=(data.events||[]).map(x=>{
-        const person=x.person||{},replacement=x.replacement||{},st=(data.stations||[]).find(z=>Number(z.station_id)===Number(x.station_id)),ap=(data.apparatus||[]).find(z=>Number(z.apparatus_id)===Number(x.apparatus_id));
+        const person=x.person||{},replacement=x.replacement||{};
+        const replacementAssignment=(data.assignments||[]).find(a=>(a.daily_personnel_assignments||[]).some(p=>Number(p.personnel_id)===Number(x.replacement_personnel_id)));
+        const st=(data.stations||[]).find(z=>Number(z.station_id)===Number(x.station_id||replacementAssignment?.station_id)),ap=(data.apparatus||[]).find(z=>Number(z.apparatus_id)===Number(x.apparatus_id||replacementAssignment?.apparatus_id));
         const type=x.event_type==="swap"?"Personnel swap":String(x.leave_type||"Leave").replace("_"," ");
         const dateInfo=x.event_type==="swap"?"Effective "+(x.effective_date||"Not set"):"Leave "+(x.leave_start_date||"Not set")+(x.leave_end_date?" through "+x.leave_end_date:" (ongoing)");
         return '<div class="rounded-lg border p-3 mb-2"><div class="font-semibold">'+esc(type)+'</div><div class="text-sm mt-1">'+esc((person.first_name||"")+" "+(person.last_name||""))+(replacement.first_name?' → '+esc(replacement.first_name+" "+(replacement.last_name||"")):"")+'</div><div class="text-xs text-slate-500 mt-1">'+esc([dateInfo,st?.station_name,ap?.unit_number].filter(Boolean).join(" · "))+'</div>'+(x.notes?'<p class="text-sm mt-2">'+esc(x.notes)+'</p>':"")+'</div>';
