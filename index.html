@@ -1357,6 +1357,24 @@ window.adminSubmitReport=async function(cad,idx){
   }
 }
 async function incidentIdForCad(cad){const r=await db.from("incidents").select("id").eq("cad",cad).maybeSingle();return r.data?.id||null;}
+function jfdResponseTimeEpoch(value,fallbackDate){
+  const raw=String(value||"").trim();if(!raw)return null;
+  let date="",clock="";
+  const explicit=raw.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}:\d{2})(?::\d{2})?(Z|[+-]\d{2}:?\d{2})?$/i);
+  if(explicit){
+    if(explicit[3]){const p=jfdSplitCentralDateTime(raw);date=p?.date||explicit[1];clock=jfdExtractClock(p?.time)||jfdParseTime24(p?.time)||explicit[2];}
+    else{date=explicit[1];clock=jfdParseTime24(explicit[2]);}
+  }else{date=String(fallbackDate||"").slice(0,10);clock=jfdExtractClock(raw)||jfdParseTime24(raw);}
+  if(!date||!clock)return null;
+  const [y,m,d]=date.split("-").map(Number),[h,min]=clock.split(":").map(Number);
+  if(![y,m,d,h,min].every(Number.isFinite)||m<1||m>12||d<1||d>31||h<0||h>23||min<0||min>59)return null;
+  return Date.UTC(y,m-1,d,h,min);
+}
+function jfdValidateResponseChronology(times,labels,fallbackDate,prefix){
+  const errors=[];let previous=null;
+  for(const [key,label] of labels){const value=times?.[key];if(!String(value||"").trim())continue;const stamp=jfdResponseTimeEpoch(value,fallbackDate);if(stamp===null){errors.push(prefix+label+" time must use a valid date and 24-hour HH:MM format.");continue;}if(previous!==null&&stamp<previous)errors.push(prefix+label+" time is earlier than the preceding response event. Check the event date.");previous=stamp;}
+  return errors;
+}
 async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   const errors=[],warnings=[];
   if(!incidentId)return {ok:false,errors:["This report must be attached to an incident before NERIS review."],warnings};
@@ -1366,11 +1384,11 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   const dr=await db.from("incident_details").select("*").eq("incident_id",incidentId).maybeSingle();if(dr.error)throw new Error(dr.error.message);
   const d=dr.data||{},reports=Array.isArray(i.reports)?i.reports:[];
   const all=reports.map(x=>x?.data||{}).concat(currentData||{});
-  const kinds=reports.map(x=>String(x?.report_type||"")).concat(currentKind==="fire"?"fire_neris_v2":"pcr_neris_v2");
-  const hasFire=kinds.some(x=>x.startsWith("fire_"))||all.some(x=>x.rUnifiedIncidentReport===true),hasMedical=kinds.some(x=>x.startsWith("pcr_"));
   const typeText=all.map(x=>[x.rPrimaryIncidentType,x.rSecondaryIncidentType,x.rIncidentType,x.rIncidentTypes,x.incident_types].filter(Boolean).flatMap(x=>Array.isArray(x)?x:[x]).join(" ")).join(" ").toUpperCase();
   const fireType=/FIRE|STRUCTURE_FIRE|WILDLAND|VEHICLE_FIRE/.test(typeText),medicalType=/MEDICAL|EMS/.test(typeText);
-  const finalFire=hasFire||fireType,finalMedical=hasMedical||medicalType;
+  // Form kind is not an incident classification: apply fire/medical requirements
+  // only when the actual incident types call for them.
+  const finalFire=fireType,finalMedical=medicalType;
   const incidentNumber=i.incident_number||i.cad||all.map(x=>x.rCad).find(Boolean)||"";
   const dispatchNumber=i.dispatch_incident_number||i.cad||i.active911_number||all.map(x=>x.rCad).find(Boolean)||"";
   const location=i.location||all.map(x=>x.rLocation).find(Boolean)||"";
@@ -1383,9 +1401,10 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   const unified=all.filter(x=>x.rUnifiedIncidentReport===true||x.sandboxRecord);
   const validationSource=unified.length?unified:all;
   if(unified.length){
-    const report=unified[0],times=report.sandboxRecord?.times||{};
-    const incidentTimes={dispatch:report.rDispatch||times.dispatch,enroute:report.rEnroute||times.enRoute,onScene:report.rOnscene||times.onScene,inService:report.rInService||report.rCleared||times.inService};
+    const report=unified[0],times=report.sandboxRecord?.times||{},date=report.rDate||report.sandboxRecord?.incident?.date||jfdSplitCentralDateTime(i.dispatch_time)?.date||String(i.dispatch_time||"").slice(0,10),dates=report.sandboxRecord?.timeDates||{};
+    const incidentTimes={dispatch:report.rDispatch||times.dispatch,enroute:report.rEnroute||times.enRoute,onScene:report.rOnscene||times.onScene,cancelled:report.rCancelled||times.cancelled,inService:report.rInService||report.rCleared||times.inService};
     for(const [key,label] of [["dispatch","Dispatch"],["enroute","En Route"],["onScene","On Scene"],["inService","In Service"]])if(!incidentTimes[key])errors.push("Incident "+label+" time is required.");
+    errors.push(...jfdValidateResponseChronology(incidentTimes,[["dispatch","Dispatch"],["enroute","En Route"],["onScene","On Scene"],["cancelled","Cancelled"],["inService","In Service"]],date,"Incident "));
     if(!String(report.completed_by||report.rCompletedBy||"").trim())errors.push("Completed By is required.");
     const actionChosen=report.no_action_taken===true||report.action_taken===true||(Array.isArray(report.actions_taken)&&report.actions_taken.length>0)||(Array.isArray(report.sandboxRecord?.actions)&&report.sandboxRecord.actions.length>0)||!!report.other_action_text;
     if(!actionChosen)errors.push("Select at least one action taken, or select None.");
@@ -1393,13 +1412,10 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   const responders=validationSource.flatMap(x=>Array.isArray(x.responding_apparatus)?x.responding_apparatus:[]).filter(x=>x.unit_number);
   if(!responders.length)errors.push("At least one responding department unit is required.");
   responders.forEach(unit=>{
-    const t=unit.times||{},cancelled=t.cancelled||unit.cancelled_time;
-    if(!t.dispatch)errors.push((unit.unit_number||"Responding apparatus")+": dispatch time is required.");
-    if(!cancelled){
-      if(!t.enroute)errors.push((unit.unit_number||"Responding apparatus")+": en-route time is required.");
-      if(!t.on_scene)errors.push((unit.unit_number||"Responding apparatus")+": on-scene time is required.");
-      if(!t.in_service)errors.push((unit.unit_number||"Responding apparatus")+": in-service time is required.");
-    }
+    const t=unit.times||{},cancelled=t.cancelled||unit.cancelled_time,unitName=(unit.unit_number||"Responding apparatus")+": ",incidentDate=all.find(x=>x.rDate)?.rDate||i.dispatch_time;
+    if(!t.dispatch)errors.push(unitName+"dispatch time is required.");
+    if(!cancelled){if(!t.enroute)errors.push(unitName+"en-route time is required.");if(!t.on_scene)errors.push(unitName+"on-scene time is required.");if(!t.in_service)errors.push(unitName+"in-service time is required.");}
+    errors.push(...jfdValidateResponseChronology(t,[["dispatch","Dispatch"],["enroute","En Route"],["on_scene","On Scene"],["cancelled","Cancelled"],["in_service","In Service"]],incidentDate,unitName));
   });
   if(!typeText.trim())errors.push("Select at least one applicable NERIS incident type.");
   const fireSource=[...all].reverse().find(x=>x.rFireLoc)||{};
@@ -2008,7 +2024,7 @@ function reportResponseUnitRow(u){
   const split=v=>{const raw=String(v??"").trim();if(/^\d{1,2}:\d{2}$/.test(raw))return {date:incidentDate,time:jfdExtractClock(raw)};const p=jfdSplitCentralDateTime(raw);return {date:p?.date||incidentDate,time:jfdExtractClock(p?.time)||jfdExtractClock(raw)||""};};
   const di=split(u.dispatch_time||u.dispatch_at||$("rDispatch")?.value);
   const en=split(u.enroute_time),on=split(u.on_scene_time),ca=split(u.cancelled_time),cl=split(u.in_service_time);
-  const event=(label,key,p,required)=>'<label class="text-xs font-bold">'+label+(required?' <span class="text-red-700">Required</span>':'')+'<div class="grid grid-cols-2 gap-2 mt-1"><input data-report-unit-date="'+key+'" type="date" value="'+esc(p.date||incidentDate)+'" class="w-full border rounded p-2 font-normal"><input data-report-unit-time="'+key+'" type="text" inputmode="numeric" placeholder="HH:MM" value="'+esc(p.time||"")+'" class="w-full border rounded p-2 font-normal" '+(required?'required':'')+'></div></label>';
+  const event=(label,key,p,required)=>'<label class="text-xs font-bold">'+label+(required?' <span class="text-red-700">Required</span>':'')+'<div class="grid grid-cols-2 gap-2 mt-1"><input data-report-unit-time="'+key+'" type="text" inputmode="numeric" placeholder="HH:MM" value="'+esc(p.time||"")+'" class="w-full border rounded p-2 font-normal" '+(required?'required':'')+'><input data-report-unit-date="'+key+'" type="date" value="'+esc(p.date||incidentDate)+'" class="w-full border rounded p-2 font-normal"></div><label class="inline-flex items-center gap-1 mt-1 font-normal"><input type="checkbox" data-report-unit-same="'+key+'" '+((p.date||incidentDate)===incidentDate?'checked':'')+' onchange="jfdToggleReportUnitSameDate(this)" style="width:auto"> Same date as incident</label></label>';
   const isUnassigned=apId<=-1000||u.unassigned===true;
   const unitName=u.unit_number_snapshot||u.unit_number||ap?.unit_number||"Unassigned Apparatus";
   const crewHtml=isUnassigned?renderUnassignedCrewSelect(crew):'<div class="text-xs mt-2"><b>Crew:</b> <span data-report-crew-label>'+esc(reportCrewLabel(crew))+'</span> <button type="button" onclick="toggleReportCrewEditor('+apId+')" class="ml-2 border rounded px-2 py-1 font-bold">Edit Crew</button></div><div data-report-crew-editor class="hiddenx mt-2">'+renderUnassignedCrewSelect(crew)+'<button type="button" onclick="saveReportCrew('+apId+')" class="mt-2 bg-slate-800 text-white rounded px-3 py-2 text-sm font-bold">Save Crew</button></div>';
@@ -2157,6 +2173,7 @@ function addUnassignedReportApparatus(saved){
   }
   return null;
 }
+window.jfdToggleReportUnitSameDate=function(cb){const row=cb?.closest(".report-response-unit"),key=cb?.dataset.reportUnitSame,date=row?.querySelector('[data-report-unit-date="'+key+'"]'),incidentDate=$("rDate")?.value||today();if(!date)return;if(!cb.checked&&(!date.value||date.value===incidentDate)){const next=new Date(incidentDate+"T12:00:00");next.setDate(next.getDate()+1);date.value=next.getFullYear()+"-"+String(next.getMonth()+1).padStart(2,"0")+"-"+String(next.getDate()).padStart(2,"0");}if(cb.checked)date.value=incidentDate;};
 function syncReportUnitTimes(row){
   if(!row)return;
   const fields=[...row.querySelectorAll('[data-report-unit-time]')];
@@ -3078,26 +3095,23 @@ async function saveReportDraft(kind,silent=false){
   if(incidentId){
     const existing=await db.from("incidents").select("reports").eq("cad",m.dataset.cad||"").maybeSingle();if(existing.error)throw new Error(existing.error.message);
     const reports=Array.isArray(existing.data?.reports)?existing.data.reports:[];
-    const idx=editingId?reports.findIndex(x=>x?.report_id===editingId):-1;
-    if(idx>=0)reports[idx]={...reports[idx],...report};
-    else reports.unshift(report);
+    const idx=editingId?reports.findIndex(x=>String(x?.report_id||"")===editingId):-1;
+    if(editingId&&idx<0)throw new Error("This saved report could not be found. No duplicate was created; reopen the report and try again.");
+    if(idx>=0)reports[idx]={...reports[idx],...report};else reports.unshift(report);
     const upd=await db.from("incidents").update({reports,updated_at:new Date().toISOString()}).eq("cad",m.dataset.cad||"").select("cad").maybeSingle();if(upd.error)throw new Error(upd.error.message);if(!upd.data?.cad)throw new Error("The incident record was not updated. Check that this report is attached to the correct incident and try again.");
-    // Read the incident back before reporting success. This catches writes that did not
-    // retain the report/patient payload, rather than displaying a misleading confirmation.
+    const check=await db.from("incidents").select("reports").eq("cad",m.dataset.cad||"").maybeSingle();
+    if(check.error)throw new Error("The report save was sent but could not be verified: "+check.error.message);
+    const savedReports=Array.isArray(check.data?.reports)?check.data.reports:[],savedReport=savedReports.find(x=>String(x?.report_id||"")===String(report.report_id));
+    if(!savedReport||savedReport.data?.completedAt!==data.completedAt)throw new Error("The report edit did not persist correctly. The save was not confirmed; reopen the report and try again.");
     if(kind==="pcr"){
-      const check=await db.from("incidents").select("reports").eq("cad",m.dataset.cad||"").maybeSingle();
-      if(check.error)throw new Error("Patient data was sent to the incident but could not be verified: "+check.error.message);
-      const savedReports=Array.isArray(check.data?.reports)?check.data.reports:[];
-      const savedReport=savedReports.find(x=>String(x?.report_id||"")===String(report.report_id));
-      if(!savedReport)throw new Error("The incident was updated, but the saved PCR could not be found when verified. Patient details were not confirmed saved.");
       if(!Array.isArray(savedReport.data?.patients))throw new Error("The PCR was saved, but its patient list was not retained. Please try saving again.");
-      if(Array.isArray(data.patients)&&data.patients.length>0&&savedReport.data.patients.length===0)throw new Error("The PCR was saved, but the patient records were missing when verified. Please try saving again.");
+      if(JSON.stringify(savedReport.data.patients)!==JSON.stringify(data.patients||[]))throw new Error("The PCR patient edits did not persist exactly. Please reopen the PCR and try saving again.");
     }
     m.dataset.reportId=report.report_id;
   }else{
     if(editingId){
-      const upd=await db.from("standalone_reports").update({report_type:reportType,data,status:"draft",updated_at:new Date().toISOString()}).eq("report_id",editingId);
-      if(upd.error)throw new Error(upd.error.message);
+      const upd=await db.from("standalone_reports").update({report_type:reportType,data,status:"draft",updated_at:new Date().toISOString()}).eq("report_id",editingId).select("report_id").maybeSingle();
+      if(upd.error)throw new Error(upd.error.message);if(!upd.data?.report_id)throw new Error("The saved standalone report could not be found; no duplicate was created.");
     }else{
       const ins=await db.from("standalone_reports").insert({report_type:reportType,data,status:"draft",created_by:me?.id||null}).select("report_id").maybeSingle();
       if(ins.error)throw new Error(ins.error.message);
@@ -3129,27 +3143,25 @@ async function validateAndFinishReport(kind){
       const dispatch=norm(raw.dispatch),enroute=norm(raw.enroute),onscene=norm(raw.on_scene),cancelled=norm(raw.cancelled),inservice=norm(raw.in_service||raw.clear);
       if(!dispatch)return alert("Dispatch time is required for every responding apparatus.");
       if(!cancelled&&!inservice)return alert("Each responding apparatus must have either Cancelled or In Service entered.");
-      if(cancelled&&inservice&&cancelled!==inservice)return alert("Cancelled and In Service may both be entered, but they must be the same time.");
-      const ordered=[["Dispatch",dispatch],["En Route",enroute],["On Scene",onscene],["Cancelled",cancelled],["In Service",inservice]].filter(([,v])=>v);
-      let previous=null;
-      for(const [label,value] of ordered){
-        if(value===null)return alert(label+" time must use military time HH:MM.");
-        const mins=Number(value.slice(0,2))*60+Number(value.slice(3,5));
-        if(previous!==null&&mins<previous)return alert("Responding apparatus times must be chronological.");
-        previous=mins;
-      }
+      if(cancelled&&inservice&&jfdResponseTimeEpoch(raw.cancelled,data.rDate||$("rDate")?.value||"")!==jfdResponseTimeEpoch(raw.in_service||raw.clear,data.rDate||$("rDate")?.value||""))return alert("Cancelled and In Service may both be entered, but they must be the same date and time.");
+      for(const [label,value] of [["Dispatch",dispatch],["En Route",enroute],["On Scene",onscene],["Cancelled",cancelled],["In Service",inservice]])if(value===null)return alert(label+" time must use military time HH:MM.");
+      const chronology=jfdValidateResponseChronology(raw,[["dispatch","Dispatch"],["enroute","En Route"],["on_scene","On Scene"],["cancelled","Cancelled"],["in_service","In Service"]],data.rDate||$("rDate")?.value||"",(u.unit_number||"Responding apparatus")+": ");
+      if(chronology.length)return alert("Correct responding apparatus dates/times before finishing:\n\n"+chronology.join("\n"));
     }
     const existing=await db.from("incidents").select("reports").eq("cad",m.dataset.cad||"").maybeSingle();if(existing.error)throw new Error(existing.error.message);
     const reports=Array.isArray(existing.data?.reports)?existing.data.reports:[];
     const validation=await validateIncidentForNeris(kind,data,incidentId,m.dataset.cad||"");
-    if(!validation.ok){const invalidTime=validation.errors.filter(x=>/time .*must use HH:MM|vital-sign time .*must use HH:MM/i.test(x));if(invalidTime.length)return alert("Correct entered times to 24-hour HH:MM format before finishing:\n\n"+invalidTime.join("\n"));const acknowledged=await jfdAcknowledgeRequiredItems(validation.errors);if(!acknowledged)return;}
+    if(!validation.ok){const invalidTime=validation.errors.filter(x=>/time .*must use HH:MM|vital-sign time .*must use HH:MM|time is earlier than|chronological|check the event date|valid date and 24-hour/i.test(x));if(invalidTime.length)return alert("Correct response dates/times before finishing:\n\n"+invalidTime.join("\n"));const acknowledged=await jfdAcknowledgeRequiredItems(validation.errors);if(!acknowledged)return;}
     const nerisCheck=await validateNerisPayloadWithApi(data);
     if(!nerisCheck.ok){const acknowledged=await jfdAcknowledgeRequiredItems(nerisCheck.errors);if(!acknowledged)return;return alert("NERIS itself rejected these fields. They remain hard submission blockers even after acknowledgment; correct the information and try again:\n\n"+nerisCheck.errors.join("\n"));}
     data.validationAcknowledgements=[...(window.jfdLastAcknowledgedRequiredItems||[])];
     const editingId=String(m?.dataset.reportId||"").trim(),report={report_id:editingId||crypto.randomUUID(),report_type:kind==="fire"?"fire_neris_v2":"pcr_neris_v2",status:"ready_for_neris",data,updated_at:new Date().toISOString(),created_by:me?.id||null,completed_by:completedByName,completed_at:data.completedAt,validation};
-    const existingIndex=editingId?reports.findIndex(x=>x?.report_id===editingId):-1;
+    const existingIndex=editingId?reports.findIndex(x=>String(x?.report_id||"")===editingId):-1;
+    if(editingId&&existingIndex<0)throw new Error("This saved report could not be found. No duplicate was created; reopen the report and try again.");
     if(existingIndex>=0)reports[existingIndex]={...reports[existingIndex],...report};else reports.unshift(report);
-    const upd=await db.from("incidents").update({reports,updated_at:new Date().toISOString()}).eq("cad",m.dataset.cad||"");if(upd.error)throw new Error(upd.error.message);
+    const upd=await db.from("incidents").update({reports,updated_at:new Date().toISOString()}).eq("cad",m.dataset.cad||"").select("cad").maybeSingle();if(upd.error)throw new Error(upd.error.message);if(!upd.data?.cad)throw new Error("The report could not be updated on the incident record.");
+    const verify=await db.from("incidents").select("reports").eq("cad",m.dataset.cad||"").maybeSingle();if(verify.error)throw new Error("The finished report could not be verified: "+verify.error.message);
+    const verified=(Array.isArray(verify.data?.reports)?verify.data.reports:[]).find(x=>String(x?.report_id||"")===String(report.report_id));if(!verified||verified.status!=="ready_for_neris"||verified.data?.completedAt!==data.completedAt)throw new Error("The finished report edit did not persist correctly; its status was not confirmed.");
     const st=await db.from("incident_details").update({status:"awaiting_neris",report_by:me?.id||null}).eq("incident_id",incidentId);if(st.error)throw new Error(st.error.message);
     alert("Incident validated and sent to the NERIS review queue for an administrator.");closeReportModal();await loadIncidents();if(profile?.app_role==="admin")await renderNerisReviewQueue();
   }catch(e){alert(e?.message||String(e))}
@@ -4118,7 +4130,7 @@ window.jfdLoadSandboxReport=async function(){const m=document.getElementById("re
  window.jfdCurrentSandboxIncident=incident;const signedPerson=currentPersonnel?.();
  const completedByName=[signedPerson?.first_name,signedPerson?.last_name].filter(Boolean).join(" ")||[profile?.first_name,profile?.last_name].filter(Boolean).join(" ");
  frame.contentWindow.postMessage({type:"JFD_RMS_INIT",incident,details,prior,completedByName,staffing:{allApparatus,personnel,staffedUnits,staffingDate:staffingDate||incidentDate,shift}},location.origin);};
-window.jfdSaveSandboxDraft=async function(r){const ctx=window.jfdSandboxIncidentContext();if(!ctx.cad&&!ctx.standalone)throw new Error("Open this report from an incident before saving.");r=r||{};r.completedBy=[profile?.first_name,profile?.last_name].filter(Boolean).join(" ").trim()||me?.email||"Unknown RMS User";r.completedAt=new Date().toISOString();const sourceIncident=window.jfdCurrentSandboxIncident||{},dispatchFull=sourceIncident.dispatch_time||"";const unitRows=(r.response?.apparatus||[]).map(a=>({unit_number:a.name||a.unit_number||"",apparatus_name:a.name||a.unit_number||"",apparatus_id:a.apparatus_id||null,officer:a.officer||(a.crew||[]).find(c=>String(c.role||"").toLowerCase()==="officer")?.name||"",driver:a.driver||(a.crew||[]).find(c=>String(c.role||"").toLowerCase()==="driver")?.name||"",personnel:(a.crew||[]).filter(c=>c.personnel_id||c.name).map(c=>({personnel_id:c.personnel_id||null,name:c.name||"",assignment_role:c.role||"firefighter"})),times:{dispatch:a.dispatch||r.times?.dispatch||"",enroute:a.enroute||r.times?.enRoute||"",on_scene:a.onscene||r.times?.onScene||"",in_service:a.service||r.times?.inService||"",cancelled:a.cancelled||""}})).filter(a=>a.unit_number);const secondary=Array.isArray(r.incident?.secondaryIncidentTypes)?r.incident.secondaryIncidentTypes:[];const owner=r.locationDetails?.owner||{},occupant=r.locationDetails?.occupant||{};const d={sandboxRecord:r,rUnifiedIncidentReport:true,rCad:r.incident?.cad||ctx.cad,rDispatchIncidentNumber:r.incident?.cad||ctx.cad,rDate:r.incident?.date||"",rShift:r.incident?.shift||"",rCall:r.incident?.callType||"",rPrimaryIncidentType:r.incident?.primaryIncidentType||"",rSecondaryIncidentTypes:secondary,incident_types:[r.incident?.primaryIncidentType,...secondary].filter(Boolean),rLocation:r.incident?.location||sourceIncident.location||"",rLocationType:r.incident?.locationType||"",rDispatch:dispatchFull||r.times?.dispatch||"",rCallArrival:dispatchFull||"",rCallAnswered:dispatchFull||"",rCallCreate:dispatchFull||"",responding_apparatus:unitRows,responding_personnel:unitRows.flatMap(u=>u.personnel||[]),patients:r.patients||[],rOtherPersonnel:r.response?.otherPersonnel||[],rVehicles:r.vehicles||[],rOwnerName:owner.name||"",rOwnerPhone:owner.phone||"",rOwnerInsurance:owner.insuranceCompany||"",rOwnerPolicy:owner.insurancePolicy||"",rOccName:occupant.name||"",rOccPhone:occupant.phone||"",rOccInsurance:occupant.insuranceCompany||"",rOccPolicy:occupant.insurancePolicy||"",rEnroute:r.times?.enRoute||"",rOnscene:r.times?.onScene||"",rCancelled:r.times?.cancelled||"",rInService:r.times?.inService||"",rNarrative:r.narrative||"",completed_by:String(r.completedBy||"").trim(),completed_at:r.completedAt||null,action_taken:(Array.isArray(r.actions)&&r.actions.some(x=>x!=="NO_ACTION"))||!!r.otherAction,no_action_taken:Array.isArray(r.actions)&&r.actions.includes("NO_ACTION"),actions_taken:(Array.isArray(r.actions)?r.actions:[]).filter(x=>x!=="NO_ACTION").concat(r.otherAction?["OTHER"]:[]),other_action_text:r.otherAction||""};const reportId=ctx.reportId||crypto.randomUUID(),report={report_id:reportId,report_type:"incident_report_v1",status:"draft",data:d,updated_at:new Date().toISOString(),created_by:(typeof me!=='undefined'?me?.id:window.me?.id)||null};if(ctx.cad){const q=await db.from("incidents").select("reports").eq("cad",ctx.cad).maybeSingle();if(q.error)throw new Error(q.error.message);const reports=Array.isArray(q.data?.reports)?q.data.reports:[],at=reports.findIndex(x=>String(x?.report_id||"")===String(reportId));if(at>=0)reports[at]={...reports[at],...report};else reports.unshift(report);const u=await db.from("incidents").update({reports,updated_at:new Date().toISOString()}).eq("cad",ctx.cad).select("cad").maybeSingle();if(u.error)throw new Error(u.error.message);if(!u.data?.cad)throw new Error("The incident report was not saved: the incident record was not updated. Reopen the incident and try again.");document.getElementById("reportModal").dataset.reportId=reportId;if(typeof loadIncidents==="function")await loadIncidents();}else{const ins=await db.from("standalone_reports").insert({report_type:"incident_report_v1",data:d,status:"draft",created_by:(typeof me!=='undefined'?me?.id:window.me?.id)||null}).select("report_id").maybeSingle();if(ins.error)throw new Error(ins.error.message);if(ins.data?.report_id)document.getElementById("reportModal").dataset.reportId=String(ins.data.report_id);}const status=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow?.document.getElementById("saveStatus");if(status)status.textContent="Draft saved to JFD RMS";return report;};
+window.jfdSaveSandboxDraft=async function(r){const ctx=window.jfdSandboxIncidentContext();if(!ctx.cad&&!ctx.standalone)throw new Error("Open this report from an incident before saving.");r=r||{};r.completedBy=[profile?.first_name,profile?.last_name].filter(Boolean).join(" ").trim()||me?.email||"Unknown RMS User";r.completedAt=new Date().toISOString();const sourceIncident=window.jfdCurrentSandboxIncident||{},dispatchFull=sourceIncident.dispatch_time||"",incidentDate=String(r.incident?.date||"").slice(0,10);const responseStamp=(clock,date,fallback="")=>{const raw=String(clock||"").trim();if(!raw)return "";const explicit=raw.match(/^\d{4}-\d{2}-\d{2}T/);if(explicit)return raw;const time=jfdExtractClock(raw)||jfdParseTime24(raw)||raw;const day=String(date||incidentDate||"").slice(0,10);return day&&/^\d{2}:\d{2}$/.test(time)?day+"T"+time:(fallback||raw)};const unitRows=(r.response?.apparatus||[]).map(a=>({unit_number:a.name||a.unit_number||"",apparatus_name:a.name||a.unit_number||"",apparatus_id:a.apparatus_id||null,officer:a.officer||(a.crew||[]).find(c=>String(c.role||"").toLowerCase()==="officer")?.name||"",driver:a.driver||(a.crew||[]).find(c=>String(c.role||"").toLowerCase()==="driver")?.name||"",personnel:(a.crew||[]).filter(c=>c.personnel_id||c.name).map(c=>({personnel_id:c.personnel_id||null,name:c.name||"",assignment_role:c.role||"firefighter"})),times:{dispatch:responseStamp(a.dispatch||r.times?.dispatch,a.timeDates?.dispatch||r.timeDates?.dispatch,dispatchFull),enroute:responseStamp(a.enroute||r.times?.enRoute,a.timeDates?.enroute||r.timeDates?.enroute),on_scene:responseStamp(a.onscene||r.times?.onScene,a.timeDates?.onscene||r.timeDates?.onscene),in_service:responseStamp(a.service||r.times?.inService,a.timeDates?.service||r.timeDates?.service),cancelled:responseStamp(a.cancelled,a.timeDates?.cancelled||r.timeDates?.cancelled)}})).filter(a=>a.unit_number);const secondary=Array.isArray(r.incident?.secondaryIncidentTypes)?r.incident.secondaryIncidentTypes:[];const owner=r.locationDetails?.owner||{},occupant=r.locationDetails?.occupant||{};const d={sandboxRecord:r,rUnifiedIncidentReport:true,rCad:r.incident?.cad||ctx.cad,rDispatchIncidentNumber:r.incident?.cad||ctx.cad,rDate:r.incident?.date||"",rShift:r.incident?.shift||"",rCall:r.incident?.callType||"",rPrimaryIncidentType:r.incident?.primaryIncidentType||"",rSecondaryIncidentTypes:secondary,incident_types:[r.incident?.primaryIncidentType,...secondary].filter(Boolean),rLocation:r.incident?.location||sourceIncident.location||"",rLocationType:r.incident?.locationType||"",rDispatch:responseStamp(r.times?.dispatch||dispatchFull,r.timeDates?.dispatch||incidentDate,dispatchFull),rCallArrival:responseStamp(r.times?.dispatch||dispatchFull,r.timeDates?.dispatch||incidentDate,dispatchFull),rCallAnswered:responseStamp(r.times?.dispatch||dispatchFull,r.timeDates?.dispatch||incidentDate,dispatchFull),rCallCreate:responseStamp(r.times?.dispatch||dispatchFull,r.timeDates?.dispatch||incidentDate,dispatchFull),responding_apparatus:unitRows,responding_personnel:unitRows.flatMap(u=>u.personnel||[]),patients:r.patients||[],rOtherPersonnel:r.response?.otherPersonnel||[],rVehicles:r.vehicles||[],rOwnerName:owner.name||"",rOwnerPhone:owner.phone||"",rOwnerInsurance:owner.insuranceCompany||"",rOwnerPolicy:owner.insurancePolicy||"",rOccName:occupant.name||"",rOccPhone:occupant.phone||"",rOccInsurance:occupant.insuranceCompany||"",rOccPolicy:occupant.insurancePolicy||"",rEnroute:responseStamp(r.times?.enRoute,r.timeDates?.enroute||incidentDate),rOnscene:responseStamp(r.times?.onScene,r.timeDates?.onscene||incidentDate),rCancelled:responseStamp(r.times?.cancelled,r.timeDates?.cancelled||incidentDate),rInService:responseStamp(r.times?.inService,r.timeDates?.service||incidentDate),rNarrative:r.narrative||"",completed_by:String(r.completedBy||"").trim(),completed_at:r.completedAt||null,action_taken:(Array.isArray(r.actions)&&r.actions.some(x=>x!=="NO_ACTION"))||!!r.otherAction,no_action_taken:Array.isArray(r.actions)&&r.actions.includes("NO_ACTION"),actions_taken:(Array.isArray(r.actions)?r.actions:[]).filter(x=>x!=="NO_ACTION").concat(r.otherAction?["OTHER"]:[]),other_action_text:r.otherAction||""};const reportId=ctx.reportId||crypto.randomUUID(),report={report_id:reportId,report_type:"incident_report_v1",status:"draft",data:d,updated_at:new Date().toISOString(),created_by:(typeof me!=='undefined'?me?.id:window.me?.id)||null};if(ctx.cad){const q=await db.from("incidents").select("reports").eq("cad",ctx.cad).maybeSingle();if(q.error)throw new Error(q.error.message);const reports=Array.isArray(q.data?.reports)?q.data.reports:[],at=reports.findIndex(x=>String(x?.report_id||"")===String(reportId));if(ctx.reportId&&at<0)throw new Error("This saved incident report could not be found. No duplicate was created; reopen the incident report and try again.");if(at>=0)reports[at]={...reports[at],...report};else reports.unshift(report);const u=await db.from("incidents").update({reports,updated_at:new Date().toISOString()}).eq("cad",ctx.cad).select("cad").maybeSingle();if(u.error)throw new Error(u.error.message);if(!u.data?.cad)throw new Error("The incident report was not saved: the incident record was not updated. Reopen the incident and try again.");const verify=await db.from("incidents").select("reports").eq("cad",ctx.cad).maybeSingle();if(verify.error)throw new Error("The incident report save could not be verified: "+verify.error.message);const saved=(Array.isArray(verify.data?.reports)?verify.data.reports:[]).find(x=>String(x?.report_id||"")===String(reportId));const stable=v=>v&&typeof v==="object"?(Array.isArray(v)?v.map(stable):Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;if(!saved||JSON.stringify(stable(saved.data))!==JSON.stringify(stable(d)))throw new Error("The incident report edit did not persist exactly; save was not confirmed.");document.getElementById("reportModal").dataset.reportId=reportId;if(typeof loadIncidents==="function")await loadIncidents();}else if(ctx.reportId){const upd=await db.from("standalone_reports").update({report_type:"incident_report_v1",data:d,status:"draft",updated_at:new Date().toISOString()}).eq("report_id",ctx.reportId).select("report_id").maybeSingle();if(upd.error)throw new Error(upd.error.message);if(!upd.data?.report_id)throw new Error("The saved standalone report could not be found; no duplicate was created.");}else{const ins=await db.from("standalone_reports").insert({report_type:"incident_report_v1",data:d,status:"draft",created_by:(typeof me!=='undefined'?me?.id:window.me?.id)||null}).select("report_id").maybeSingle();if(ins.error)throw new Error(ins.error.message);if(ins.data?.report_id)document.getElementById("reportModal").dataset.reportId=String(ins.data.report_id);}const status=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow?.document.getElementById("saveStatus");if(status)status.textContent="Draft saved to JFD RMS";return report;};
 window.jfdCancelEnRoute=async function(payload){
  const ctx=window.jfdSandboxIncidentContext(),cad=String(ctx.cad||payload?.cad||"").trim(),incidentId=Number(ctx.incidentId||0);
  if(!cad||!incidentId)throw new Error("The incident record is missing. Close this form and reopen the incident.");
@@ -4153,7 +4165,41 @@ window.jfdCancelEnRoute=async function(payload){
  alert("Cancelled En Route report saved with its cancellation details. The incident report remains separate and is not marked finished.");
  return true;
 };
-window.jfdFinishSandboxReport=async function(r){const child=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow;const invalidTimes=child?.jfdSandboxInvalidTimes?child.jfdSandboxInvalidTimes():[];if(invalidTimes.length)throw new Error("Entered times must use 24-hour HH:MM format: "+invalidTimes.map(x=>x.id+" ("+x.value+")").join(", "));const errs=child?.jfdSandboxValidateRecord?child.jfdSandboxValidateRecord():[];if(errs.length){const accepted=await jfdAcknowledgeRequiredItems(errs);if(!accepted)throw new Error("Returned to the incident report for corrections.");}r.validationAcknowledgements=[...(window.jfdLastAcknowledgedRequiredItems||[])];const saved=await window.jfdSaveSandboxDraft(r),ctx=window.jfdSandboxIncidentContext();if(!ctx.cad)throw new Error("Attach this report to an incident before finishing it.");const q=await db.from("incidents").select("reports").eq("cad",ctx.cad).maybeSingle();if(q.error)throw new Error(q.error.message);const reports=Array.isArray(q.data?.reports)?q.data.reports:[],at=reports.findIndex(x=>String(x?.report_id||"")===String(saved.report_id));if(at<0)throw new Error("The saved report could not be found.");reports[at]={...reports[at],status:"ready_for_neris",finished_at:new Date().toISOString()};const u=await db.from("incidents").update({reports,updated_at:new Date().toISOString()}).eq("cad",ctx.cad);if(u.error)throw new Error(u.error.message);if(ctx.incidentId){const qd=await db.from("incident_details").select("status").eq("incident_id",ctx.incidentId).maybeSingle();if(!qd.error&&qd.data&&!["complete","awaiting_neris"].includes(String(qd.data.status||""))){const up=await db.from("incident_details").update({status:"awaiting_neris",report_by:(typeof me!=='undefined'?me?.id:window.me?.id)||null}).eq("incident_id",ctx.incidentId);if(up.error)throw new Error(up.error.message);}}const st=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow?.document.getElementById("state");if(st)st.textContent="FINISHED · SAVED TO JFD RMS";if(typeof loadIncidents==="function")await loadIncidents();if((typeof profile!=="undefined"?profile?.app_role:window.profile?.app_role)==="admin"&&typeof renderNerisReviewQueue==="function")await renderNerisReviewQueue();alert("Incident report saved and moved to the NERIS review queue.");return true;};
+window.jfdFinishSandboxReport=async function(r){
+ const child=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow;
+ const invalidTimes=child?.jfdSandboxInvalidTimes?child.jfdSandboxInvalidTimes():[];
+ if(invalidTimes.length)throw new Error("Entered times must use 24-hour HH:MM format: "+invalidTimes.map(x=>x.id+" ("+x.value+")").join(", "));
+ const ctx=window.jfdSandboxIncidentContext();
+ if(!ctx.cad||!ctx.incidentId)throw new Error("Attach this report to an incident before finishing it.");
+ const saved=await window.jfdSaveSandboxDraft(r);
+ const readiness=await validateIncidentForNeris("general",saved.data,ctx.incidentId,ctx.cad);
+ const formErrors=child?.jfdSandboxValidateRecord?child.jfdSandboxValidateRecord():[];
+ const required=[...new Set([...(formErrors||[]),...(readiness.errors||[])])];
+ if(required.length){const accepted=await jfdAcknowledgeRequiredItems(required);if(!accepted)throw new Error("Returned to the incident report for corrections.");}
+ const acknowledgements=[...(window.jfdLastAcknowledgedRequiredItems||[])];
+ const q=await db.from("incidents").select("reports").eq("cad",ctx.cad).maybeSingle();
+ if(q.error)throw new Error(q.error.message);if(!q.data)throw new Error("Incident not found.");
+ const reports=Array.isArray(q.data.reports)?q.data.reports:[];
+ const at=reports.findIndex(x=>String(x?.report_id||"")===String(saved.report_id));
+ if(at<0)throw new Error("The saved report could not be found; it was not marked finished.");
+ const finishedAt=new Date().toISOString();
+ reports[at]={...reports[at],status:"ready_for_neris",finished_at:finishedAt,validation:readiness,validationAcknowledgements:acknowledgements,data:{...reports[at].data,validationAcknowledgements:acknowledgements}};
+ const u=await db.from("incidents").update({reports,updated_at:finishedAt}).eq("cad",ctx.cad).select("cad").maybeSingle();
+ if(u.error)throw new Error(u.error.message);if(!u.data?.cad)throw new Error("The report could not be marked finished.");
+ const check=await db.from("incidents").select("reports").eq("cad",ctx.cad).maybeSingle();
+ if(check.error)throw new Error("Finished status could not be verified: "+check.error.message);
+ const persisted=(Array.isArray(check.data?.reports)?check.data.reports:[]).find(x=>String(x?.report_id||"")===String(saved.report_id));
+ if(!persisted||persisted.status!=="ready_for_neris"||!persisted.validation)throw new Error("The report finish could not be verified. Reopen the report and check its status.");
+ const qd=await db.from("incident_details").select("status").eq("incident_id",ctx.incidentId).maybeSingle();
+ if(qd.error)throw new Error(qd.error.message);
+ if(qd.data&&!["complete","awaiting_neris"].includes(String(qd.data.status||""))){const up=await db.from("incident_details").update({status:"awaiting_neris",report_by:(typeof me!=="undefined"?me?.id:window.me?.id)||null}).eq("incident_id",ctx.incidentId);if(up.error)throw new Error(up.error.message);}
+ const st=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow?.document.getElementById("state");
+ if(st)st.textContent="FINISHED · SAVED TO JFD RMS";
+ if(typeof loadIncidents==="function")await loadIncidents();
+ if((typeof profile!=="undefined"?profile?.app_role:window.profile?.app_role)==="admin"&&typeof renderNerisReviewQueue==="function")await renderNerisReviewQueue();
+ alert(readiness.ok?"Incident report validated and moved to the NERIS review queue.":"Incident report moved to the NERIS review queue with acknowledged readiness items still requiring attention.");
+ return true;
+};
 </script>
 <script src="/js/shift-swaps.js?v=20261121-2"></script>
 
