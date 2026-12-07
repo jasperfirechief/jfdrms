@@ -46,6 +46,7 @@ window.jfdRenderActionControls=function(){
  if(pending&&window.jfdLegacyReviewed)$("jfdLegacyActionsReviewed").checked=true;
  box.querySelector("#jfdLegacyActionsReviewed")?.addEventListener("change",e=>{window.jfdLegacyReviewed=e.target.checked;});
 };
+window.jfdRenderNerisActionControls=window.jfdRenderActionControls;
 window.jfdLoadLegacyNerisActions=function(data){
  data=data&&typeof data==="object"?data:{};
  window.jfdActionRows=[];window.jfdLegacyActionsPending=[];window.jfdLegacyReviewed=false;
