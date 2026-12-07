@@ -985,7 +985,8 @@ async function loadStaffing(preferred={}){
   catch(error){return alert(error.message||String(error));}
   await renderStaffingEventList(sid);
   if(!$("staffGrid"))return;
-  $("staffGrid").innerHTML=stations.map(s=>{
+  const rosterComplete=staffingAssignmentsComplete(rows);
+  $("staffGrid").innerHTML='<div class="col-span-full rounded-lg border p-3 text-sm font-semibold '+(rosterComplete?'border-green-200 bg-green-50 text-green-800':'border-amber-200 bg-amber-50 text-amber-800')+'">'+(rosterComplete?'Staffing saved — every active station has apparatus assigned and at least two personnel on one apparatus.':'Incomplete staffing — each active station needs at least one apparatus and two personnel assigned to one apparatus.')+'</div>'+stations.map(s=>{
     const sr=rows.filter(x=>Number(x.station_id)===Number(s.station_id));
     const crewed=sr.filter(x=>(x.daily_personnel_assignments||[]).length>0).length;
     return '<button onclick="openStationStaffing('+Number(s.station_id)+')" class="card p-5 text-left hover:border-red-400 transition"><div class="flex justify-between items-center"><h2 class="font-black text-lg">'+esc(s.station_name)+'</h2><span class="text-red-600 text-sm font-bold">Manage →</span></div><div class="mt-4 grid grid-cols-2 gap-3"><div class="rounded-lg bg-slate-100 p-3"><div class="text-2xl font-black">'+sr.length+'</div><div class="text-xs text-slate-500">Apparatus assigned</div></div><div class="rounded-lg bg-slate-100 p-3"><div class="text-2xl font-black">'+crewed+'</div><div class="text-xs text-slate-500">Crews assigned</div></div></div></button>'
