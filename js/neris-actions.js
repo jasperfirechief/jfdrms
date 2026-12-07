@@ -63,15 +63,18 @@ window.jfdLoadLegacyNerisActions=function(data){
    }else window.jfdLegacyActionsPending.push(value+(value==="OTHER"&&data.other_action_text?": "+data.other_action_text:""));
  }
  if(actionYes&&!old.length)window.jfdLegacyActionsPending.push("No specific action was saved on the previous report");
+ if(Array.isArray(data.action_selection_incomplete))window.jfdLegacyActionsPending.push(...data.action_selection_incomplete.map(x=>"Incomplete previous action selection: "+x));
  if(actionYes&&medicalListed()&&!window.jfdActionRows.some(r=>r.category==="EMERGENCY_MEDICAL_CARE"&&r.subaction==="PROVIDE_BASIC_LIFE_SUPPORT"))window.jfdActionRows.push({category:"EMERGENCY_MEDICAL_CARE",subaction:"PROVIDE_BASIC_LIFE_SUPPORT",detail:"",automatic:true});
  window.jfdRenderActionControls();
 };
 window.jfdCollectNerisActions=function(){
  const yes=$("rActionTaken")?.checked===true,no=$("rNoActionTaken")?.checked===true;
  if(yes&&medicalListed()&&!window.jfdActionRows.some(r=>r.category==="EMERGENCY_MEDICAL_CARE"&&r.subaction==="PROVIDE_BASIC_LIFE_SUPPORT"))window.jfdActionRows.push({category:"EMERGENCY_MEDICAL_CARE",subaction:"PROVIDE_BASIC_LIFE_SUPPORT",detail:"",automatic:true});
- const actions=yes?window.jfdActionRows.map(r=>{const parts=[r.category,r.subaction,r.detail].filter(Boolean);return parts.join("||");}).filter(v=>byValue.has(v)):[];
+ const rawActions=yes?window.jfdActionRows.map(r=>[r.category,r.subaction,r.detail].filter(Boolean).join("||")):[];
+ const actions=rawActions.filter(v=>byValue.has(v));
+ const incomplete=rawActions.filter(v=>!byValue.has(v));
  const reviewed=$("jfdLegacyActionsReviewed")?.checked===true;
- return {action_taken:yes,no_action_taken:no,actions_taken:[...new Set(actions)],rNoActionReason:no?String($("rNoActionReason")?.value||""):"",legacy_actions_unmapped:reviewed?[]:window.jfdLegacyActionsPending.slice(),legacy_actions_reviewed:reviewed};
+ return {action_taken:yes,no_action_taken:no,actions_taken:[...new Set(actions)],action_selection_incomplete:incomplete,rNoActionReason:no?String($("rNoActionReason")?.value||""):"",legacy_actions_unmapped:reviewed?[]:window.jfdLegacyActionsPending.slice(),legacy_actions_reviewed:reviewed};
 };
 const oldApply=window.applyPreviousReportValues;
 if(typeof oldApply==="function")window.applyPreviousReportValues=function(data){oldApply(data);window.jfdLoadLegacyNerisActions(data||{});};
