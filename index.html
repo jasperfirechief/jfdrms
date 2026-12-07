@@ -1359,9 +1359,16 @@ window.adminSubmitReport=async function(cad,idx){
 async function incidentIdForCad(cad){const r=await db.from("incidents").select("id").eq("cad",cad).maybeSingle();return r.data?.id||null;}
 function jfdResponseTimeEpoch(value,fallbackDate){
   const raw=String(value||"").trim();if(!raw)return null;
+  let date="",clock="";
   const explicit=raw.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}:\d{2})(?::\d{2})?(Z|[+-]\d{2}:?\d{2})?$/i);
-  if(explicit){const clock=jfdParseTime24(explicit[2]);if(!clock)return null;const stamp=explicit[1]+"T"+clock+(explicit[3]||"");const n=Date.parse(stamp);return Number.isFinite(n)?n:null;}
-  const clock=jfdExtractClock(raw)||jfdParseTime24(raw);if(!clock||!fallbackDate)return null;const n=Date.parse(String(fallbackDate).slice(0,10)+"T"+clock+":00");return Number.isFinite(n)?n:null;
+  if(explicit){
+    if(explicit[3]){const p=jfdSplitCentralDateTime(raw);date=p?.date||explicit[1];clock=jfdExtractClock(p?.time)||jfdParseTime24(p?.time)||explicit[2];}
+    else{date=explicit[1];clock=jfdParseTime24(explicit[2]);}
+  }else{date=String(fallbackDate||"").slice(0,10);clock=jfdExtractClock(raw)||jfdParseTime24(raw);}
+  if(!date||!clock)return null;
+  const [y,m,d]=date.split("-").map(Number),[h,min]=clock.split(":").map(Number);
+  if(![y,m,d,h,min].every(Number.isFinite)||m<1||m>12||d<1||d>31||h<0||h>23||min<0||min>59)return null;
+  return Date.UTC(y,m-1,d,h,min);
 }
 function jfdValidateResponseChronology(times,labels,fallbackDate,prefix){
   const errors=[];let previous=null;
