@@ -31,4 +31,4 @@ The current medical mapper does **not** send patient medical history, current me
 
 ## Known follow-up for verification
 
-The mapping audit is source-code based. A production deployment was not made for this change set, and the live NERIS test validator was not invoked from this commit build. Before deployment, run representative test validations for EMS/medical, MVA/HazSit, fire, rescue, and no-emergency incidents, then reconcile each validator error with the mapping table above.
+The mapping audit is source-code based. The associated application changes were deployed to Production on 2026-12-07. The live NERIS test validator was not invoked as part of that release. Before relying on the updated mapping for submissions, run representative test validations for EMS/medical, MVA/HazSit, fire, rescue, and no-emergency incidents, then reconcile each validator error with the mapping table above.
