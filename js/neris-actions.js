@@ -11,24 +11,18 @@ const roots=[...new Set(OPTIONS.map(x=>x.value.split("||")[0]))].sort((a,b)=>hum
 const hasPrefix=(prefix)=>OPTIONS.some(x=>x.value.startsWith(prefix+"||"));
 const children=(prefix)=>[...new Set(OPTIONS.filter(x=>x.value.startsWith(prefix+"||")).map(x=>x.value.slice(prefix.length+2).split("||")[0]))].sort((a,b)=>human(a).localeCompare(human(b)));
 const isExact=value=>byValue.has(value);
-const medicalListed=()=>[String($("rPrimaryIncidentType")?.value||""),String($("type")?.value||""),...[...document.querySelectorAll("[id^='rIncidentType_']")].map(x=>String(x.value||""))].some(x=>x.startsWith("MEDICAL|")||x==="MEDICAL")||document.querySelectorAll("[data-patient-card]").length>0||(typeof patients!=="undefined"&&patients.length>0);
-const bls="EMERGENCY_MEDICAL_CARE||PROVIDE_BASIC_LIFE_SUPPORT";
+
 window.jfdActionRows=[];
 window.jfdLegacyActionsPending=[];
 window.jfdNoActionReasonPending=false;
 window.jfdAddNerisAction=function(){window.jfdActionRows.push({category:"",subaction:"",detail:"",automatic:false});window.jfdRenderActionControls();};
-window.jfdRemoveNerisAction=function(i){if(window.jfdActionRows[i]?.automatic)return;window.jfdActionRows.splice(i,1);window.jfdRenderActionControls();};
+window.jfdRemoveNerisAction=function(i){window.jfdActionRows.splice(i,1);window.jfdRenderActionControls();};
 window.jfdSetNerisActionPart=function(i,key,value){const row=window.jfdActionRows[i];if(!row)return;row[key]=value;if(key==="category"){row.subaction="";row.detail="";}if(key==="subaction")row.detail="";window.jfdRenderActionControls();};
 window.jfdSetNerisActionCategoryFromLabel=function(i,label){const row=window.jfdActionRows[i];if(!row)return;const match=roots.find(v=>human(v).toLowerCase()===String(label||"").trim().toLowerCase());if(match){window.jfdSetNerisActionPart(i,"category",match);}else{row.category="";row.subaction="";row.detail="";window.jfdRenderActionControls();}};
 window.jfdRenderActionControls=function(){
  const box=$("jfdActionControls");if(!box)return;
  const yes=$("rActionTaken")?.checked===true, no=$("rNoActionTaken")?.checked===true;
  if(yes&&no){$("rNoActionTaken").checked=false;}
- if(yes&&medicalListed()){
-   const medicalAction=window.jfdActionRows.find(r=>r.category==="EMERGENCY_MEDICAL_CARE"&&r.subaction==="PROVIDE_BASIC_LIFE_SUPPORT");
-   if(medicalAction)medicalAction.automatic=true;
-   else window.jfdActionRows.push({category:"EMERGENCY_MEDICAL_CARE",subaction:"PROVIDE_BASIC_LIFE_SUPPORT",detail:"",automatic:true});
- }
  if(!yes)window.jfdActionRows=[];
  const options=(items,selected,placeholder)=>'<option value="">'+esc(placeholder||"Select...")+'</option>'+items.map(v=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(human(v))+'</option>').join("");
  const rows=yes?window.jfdActionRows.map((row,i)=>{
@@ -37,7 +31,7 @@ window.jfdRenderActionControls=function(){
    const detailValues=subPrefix?children(subPrefix):[];
    const rootOnly=isExact(row.category);
    const subIsExact=subPrefix&&isExact(subPrefix);
-   return '<div class="rounded-xl border p-3 bg-white space-y-2"><div class="flex justify-between items-center gap-2"><b>Action '+(i+1)+(row.automatic?' · Automatic BLS':'')+'</b>'+(row.automatic?'<span class="text-xs font-bold text-blue-700">Required by JFD medical mapping</span>':'<button type="button" onclick="jfdRemoveNerisAction('+i+')" class="text-red-700 font-bold text-sm">Remove</button>')+'</div><div class="grid md:grid-cols-3 gap-2">'+'<label class="text-sm font-semibold">NERIS Action Category<input type="text" list="jfdNerisCategories'+i+'" class="w-full border rounded-lg p-2 mt-1 bg-white" placeholder="Type to search categories..." autocomplete="off" value="'+esc(row.category?human(row.category):"")+'" onchange="jfdSetNerisActionCategoryFromLabel('+i+',this.value)"><datalist id="jfdNerisCategories'+i+'">'+roots.map(v=>'<option value="'+esc(human(v))+'"></option>').join("")+'</datalist></label>'+(childValues.length?'<label class="text-sm font-semibold">Action / Sub-action<select class="w-full border rounded-lg p-2 mt-1 bg-white" onchange="jfdSetNerisActionPart('+i+',\'subaction\',this.value)">'+options(childValues,row.subaction,"Select action...")+'</select></label>':'<div class="text-sm text-slate-500 self-center">'+(rootOnly?'This NERIS category is a complete action.':'Select a category.')+'</div>')+(detailValues.length?'<label class="text-sm font-semibold">Additional Detail / Timing<select class="w-full border rounded-lg p-2 mt-1 bg-white" onchange="jfdSetNerisActionPart('+i+',\'detail\',this.value)">'+options(detailValues,row.detail,subIsExact?"Optional timing / detail...":"Select required detail...")+'</select></label>':'')+'</div></div>';
+   return '<div class="rounded-xl border p-3 bg-white space-y-2"><div class="flex justify-between items-center gap-2"><b>Action '+(i+1)++'</b>'+'<button type="button" onclick="jfdRemoveNerisAction('+i+')" class="text-red-700 font-bold text-sm">Remove</button>'+'</div><div class="grid md:grid-cols-3 gap-2">'+'<label class="text-sm font-semibold">NERIS Action Category<input type="text" list="jfdNerisCategories'+i+'" class="w-full border rounded-lg p-2 mt-1 bg-white" placeholder="Type to search categories..." autocomplete="off" value="'+esc(row.category?human(row.category):"")+'" onchange="jfdSetNerisActionCategoryFromLabel('+i+',this.value)"><datalist id="jfdNerisCategories'+i+'">'+roots.map(v=>'<option value="'+esc(human(v))+'"></option>').join("")+'</datalist></label>'+(childValues.length?'<label class="text-sm font-semibold">Action / Sub-action<select class="w-full border rounded-lg p-2 mt-1 bg-white" onchange="jfdSetNerisActionPart('+i+',\'subaction\',this.value)">'+options(childValues,row.subaction,"Select action...")+'</select></label>':'<div class="text-sm text-slate-500 self-center">'+(rootOnly?'This NERIS category is a complete action.':'Select a category.')+'</div>')+(detailValues.length?'<label class="text-sm font-semibold">Additional Detail / Timing<select class="w-full border rounded-lg p-2 mt-1 bg-white" onchange="jfdSetNerisActionPart('+i+',\'detail\',this.value)">'+options(detailValues,row.detail,subIsExact?"Optional timing / detail...":"Select required detail...")+'</select></label>':'')+'</div></div>';
  }).join(""):'<div class="text-sm text-slate-500">Select Yes if the department took one or more actions.</div>';
  const pending=window.jfdLegacyActionsPending.length?'<div class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm"><b>Previous action selections need review:</b> '+window.jfdLegacyActionsPending.map(esc).join(", ")+'. Select the actual NERIS action(s) above. Once you have reviewed and replaced these legacy selections, check the confirmation below.<label class="flex gap-2 items-start mt-3 font-semibold"><input id="jfdLegacyActionsReviewed" type="checkbox"> I reviewed the previous selections and selected the correct NERIS action(s).</label></div>':'';
  const noReason=no?'<label class="block text-sm font-semibold">Reason no action was taken<select id="rNoActionReason" class="w-full border rounded-lg p-2 mt-1 bg-white"><option value="">Select reason...</option><option value="CANCELLED">Cancelled — department never arrived on scene</option><option value="STAGED_STANDBY">Staged / Standby — available if needed</option><option value="NO_INCIDENT_FOUND">No Incident Found — arrived but found no emergency</option></select></label>':'';
@@ -60,7 +54,6 @@ window.jfdLoadLegacyNerisActions=function(data){
  window.jfdNoActionReasonPending=actionNo&&!window.jfdSavedNoActionReason;
  for(const raw of old){
    let value=String(raw);
-   if(value==="EMERGENCY_MEDICAL_CARE")value=bls;
    if(byValue.has(value)){
      const parts=value.split("||");
      window.jfdActionRows.push({category:parts[0],subaction:parts[1]||"",detail:parts[2]||"",automatic:false});
@@ -69,12 +62,10 @@ window.jfdLoadLegacyNerisActions=function(data){
  if(actionYes&&!old.length)window.jfdLegacyActionsPending.push("No specific action was saved on the previous report");
  if(actionNo&&old.length)window.jfdLegacyActionsPending.push("The previous report recorded both No Action and these actions: "+old.join(", "));
  if(Array.isArray(data.action_selection_incomplete))window.jfdLegacyActionsPending.push(...data.action_selection_incomplete.map(x=>"Incomplete previous action selection: "+x));
- if(actionYes&&medicalListed()){const medicalAction=window.jfdActionRows.find(r=>r.category==="EMERGENCY_MEDICAL_CARE"&&r.subaction==="PROVIDE_BASIC_LIFE_SUPPORT");if(medicalAction)medicalAction.automatic=true;else window.jfdActionRows.push({category:"EMERGENCY_MEDICAL_CARE",subaction:"PROVIDE_BASIC_LIFE_SUPPORT",detail:"",automatic:true});}
  window.jfdRenderActionControls();
 };
 window.jfdCollectNerisActions=function(){
  const yes=$("rActionTaken")?.checked===true,no=$("rNoActionTaken")?.checked===true;
- if(yes&&medicalListed()&&!window.jfdActionRows.some(r=>r.category==="EMERGENCY_MEDICAL_CARE"&&r.subaction==="PROVIDE_BASIC_LIFE_SUPPORT"))window.jfdActionRows.push({category:"EMERGENCY_MEDICAL_CARE",subaction:"PROVIDE_BASIC_LIFE_SUPPORT",detail:"",automatic:true});
  const rawActions=yes?window.jfdActionRows.map(r=>[r.category,r.subaction,r.detail].filter(Boolean).join("||")):[];
  const actions=rawActions.filter(v=>byValue.has(v));
  const incomplete=rawActions.filter(v=>!byValue.has(v));
