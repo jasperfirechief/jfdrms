@@ -52,12 +52,20 @@ async function loadMonth(){
  const staff=await db.from("daily_staffing").select("staffing_id,staffing_date,shift").gte("staffing_date",from).lte("staffing_date",to);
  if(staff.error)throw staff.error;
  monthRecords=staff.data||[];
- const byDate=new Map(monthRecords.map(x=>[String(x.staffing_date).slice(0,10),x]));
+ const ids=monthRecords.map(x=>Number(x.staffing_id)).filter(Boolean);
+ const [stationResult,assignmentResult,eventResult]=ids.length?await Promise.all([
+  db.from("stations").select("station_id").eq("active",true),
+  db.from("daily_app_assignments").select("staffing_id,station_id,apparatus_id,daily_personnel_assignments(personnel_id,assignment_role,personnel(role))").in("staffing_id",ids),
+  db.from("daily_staffing_events").select("staffing_id,event_type,personnel_id,replacement_personnel_id,station_id,apparatus_id,is_full_shift,start_time,end_time,replacement:personnel!daily_staffing_events_replacement_personnel_id_fkey(id,first_name,last_name,email,role)").in("staffing_id",ids).eq("event_type","swap")
+ ]):[{data:[]},{data:[]},{data:[]}];
+ if(stationResult.error)throw stationResult.error;if(assignmentResult.error)throw assignmentResult.error;if(eventResult.error)throw eventResult.error;
+ const activeStations=stationResult.data||[],assignmentRows=assignmentResult.data||[],swapEvents=eventResult.data||[];
+ const byDate=new Map(monthRecords.map(x=>{const base=assignmentRows.filter(a=>Number(a.staffing_id)===Number(x.staffing_id));const events=swapEvents.filter(e=>Number(e.staffing_id)===Number(x.staffing_id));const effective=applyApprovedSwapOverlay(base,events);return [String(x.staffing_date).slice(0,10),{...x,isComplete:staffingRosterComplete(effective,activeStations)}]}));
  let cells=[];
  for(let i=0;i<first.getDay();i++)cells.push('<div class="day rounded-lg bg-slate-50"></div>');
  for(let d=1;d<=days;d++){
   const key=localDate(new Date(y,m,d)),sh=shiftFor(key),s=byDate.get(key);
-  cells.push('<button data-date="'+key+'" class="day relative overflow-hidden text-left border rounded-lg p-2 '+(key===selected?'selected ':'')+(key===localDate(new Date())?'today ':'')+'"><span class="absolute top-0 right-0 w-6 h-6" style="background:'+shiftColor(sh)+';clip-path:polygon(0 0,100% 0,100% 100%)"></span><span class="absolute top-1 right-1 text-white text-[9px] font-black">'+sh+'</span><b class="text-sm">'+d+'</b>'+(isKelley(key)?'<span class="absolute left-0 right-0 top-1/2 h-1.5 bg-yellow-400"></span>':'')+(s?'<span class="block text-[10px] text-blue-800 mt-2 font-bold">Staffing saved</span>':'')+'</button>');
+  cells.push('<button data-date="'+key+'" class="day relative overflow-hidden text-left border rounded-lg p-2 '+(key===selected?'selected ':'')+(key===localDate(new Date())?'today ':'')+'"><span class="absolute top-0 right-0 w-6 h-6" style="background:'+shiftColor(sh)+';clip-path:polygon(0 0,100% 0,100% 100%)"></span><span class="absolute top-1 right-1 text-white text-[9px] font-black">'+sh+'</span><b class="text-sm">'+d+'</b>'+(isKelley(key)?'<span class="absolute left-0 right-0 top-1/2 h-1.5 bg-yellow-400"></span>':'')+(s?(s.isComplete?'<span class="block text-[10px] text-green-700 mt-2 font-bold">Staffing saved</span>':'<span class="block text-[10px] text-amber-700 mt-2 font-bold">Incomplete staffing</span>'):'')+'</button>');
  }
  $("calendar").innerHTML=cells.join("");
  $("calendar").querySelectorAll("[data-date]").forEach(b=>b.onclick=()=>selectDate(b.dataset.date));
@@ -65,6 +73,11 @@ async function loadMonth(){
 }
 async function selectDate(date){selected=date;$("rosterDate").value=date;$("rosterShift").value=shiftFor(date);await loadMonth();await loadDetails();await loadRoster()}
 function timeLabel(v){const s=String(v||"").slice(0,5);if(!/^\d\d:\d\d$/.test(s))return s;const [h,m]=s.split(":").map(Number);return (h%12||12)+":"+m.toString().padStart(2,"0")+" "+(h>=12?"PM":"AM")}
+
+function staffingRosterComplete(rows,activeStations){
+ if(!Array.isArray(rows)||!rows.length||!Array.isArray(activeStations)||!activeStations.length)return false;
+ return activeStations.every(st=>{const stationRows=rows.filter(x=>Number(x.station_id)===Number(st.station_id));return stationRows.length>0&&stationRows.some(x=>(x.daily_personnel_assignments||[]).filter(p=>p.personnel?.role!=="clerk").length>=2)});
+}
 function applyApprovedSwapOverlay(assignments,events){
  const rows=(assignments||[]).map(a=>({...a,daily_personnel_assignments:[...(a.daily_personnel_assignments||[])]}));
  for(const event of events||[]){
