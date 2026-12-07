@@ -209,7 +209,7 @@ async function savePatient(){
       localStorage.setItem('jfd_final_incident_sandbox',JSON.stringify(record()));
       if(status)status.textContent='Patient saved · '+new Date().toLocaleTimeString();
     }
-    closePatient();renderCasualties();update();
+    closePatient();renderCasualties();renderActions();update();
   }catch(e){
     patients.splice(0,patients.length,...priorPatients);people.splice(0,people.length,...priorPeople);
     if(status)status.textContent='Patient save failed';
@@ -252,6 +252,7 @@ function renderActions(){
  other.addEventListener('input',()=>{window.jfdSavedOtherAction=other.value;update()});
  sync();
 }
+document.addEventListener('change',e=>{if(['type','call'].includes(e.target?.id)||e.target?.hasAttribute?.('data-secondary-incident-type'))renderActions();});
 function addPerson(){people.push({name:'',role:'',phone:'',address:''});renderPeople()}
 function renderPeople(){$('peopleList').innerHTML=people.map((p,i)=>'<div class="repeat"><div class="repeat-head"><b>Person '+(i+1)+'</b><button class="danger" onclick="people.splice('+i+',1);renderPeople()">Remove</button></div><div class="fields"><div class="field"><label>Name</label><input value="'+esc(p.name)+'" data-person="'+i+':name"></div><div class="field"><label>Role</label><input value="'+esc(p.role)+'" data-person="'+i+':role" data-combo-list="roles"></div><div class="field"><label>Phone</label><input value="'+esc(p.phone)+'" data-person="'+i+':phone"></div><div class="field wide"><label>Address</label><input value="'+esc(p.address)+'" data-person="'+i+':address"></div></div></div>').join('')||'<span class="status">No non-patient people added.</span>';initCombos($('peopleList'));$('peopleList').querySelectorAll('[data-person]').forEach(x=>x.oninput=()=>{const[a,k]=x.dataset.person.split(':');people[+a][k]=x.value})}
 function personName(p){return [p?.first_name,p?.last_name].filter(Boolean).join(" ")||p?.name||""}
@@ -435,7 +436,7 @@ window.addEventListener("message",function(ev){
  if($("occupantSameOwner")){$("occupantSameOwner").checked=!!detail.occupant?.sameAsOwner;if(!$("occupantSameOwner").dataset.copyBound){$("occupantSameOwner").dataset.copyBound="1";$("occupantSameOwner").addEventListener("change",()=>{if(!$("occupantSameOwner").checked)return;const pairs=[["ownerName","occupantName"],["ownerAddress","occupantAddress"],["ownerPhone","occupantPhone"],["ownerInsuranceCompany","occupantInsuranceCompany"],["ownerInsurancePolicy","occupantInsurancePolicy"]];pairs.forEach(([o,c])=>{if($(o)&&$(c))$(c).value=$(o).value})})}if($("occupantSameOwner").checked){[["ownerName","occupantName"],["ownerAddress","occupantAddress"],["ownerPhone","occupantPhone"],["ownerInsuranceCompany","occupantInsuranceCompany"],["ownerInsurancePolicy","occupantInsurancePolicy"]].forEach(([o,c])=>{if($(o)&&$(c)&&!$(c).value)$(c).value=$(o).value})}}
  const dispatchValue=String(inc.dispatch_time||"");const dispatchStampValid=dispatchValue&&!Number.isNaN(new Date(dispatchValue).getTime());set("dispatch",jfdParseTime24(times.dispatch)||(dispatchStampValid?dispatchClockParts:""));set("enroute",times.enRoute||"");set("onscene",times.onScene||"");set("service",times.inService||"");set("cancelled",times.cancelled||"");const savedDates=data.timeDates||{};['dispatch','enroute','onscene','service','cancelled'].forEach(k=>{const v=times[k==='enroute'?'enRoute':k==='onscene'?'onScene':k==='service'?'inService':k]||'';const parsed=String(v).match(/^(\d{4}-\d{2}-\d{2})T/);const date=savedDates[k]||parsed?.[1]||'';const same=!date||date===($('date').value||'');const cb=document.querySelector('[data-main-time-same="'+k+'"]'),de=document.querySelector('[data-main-time-date="'+k+'"]');if(cb)cb.checked=same;if(de){de.value=date||$('date').value||'';de.hidden=same;}});set("narrative",data.narrative||"");set("completedBy",data.completedBy||msg.completedByName||"");set("completedAt",data.completedAt||new Date().toISOString().slice(0,16));if(data.otherAction){$("actionOtherCheck").checked=true;$("actionOther0").style.display="block";$("actionOtherText").value=data.otherAction;}
  const savedActions=Array.isArray(data.actions)?data.actions:[];
- window.jfdSavedNoActionReason=String(data.noActionReason||'');
+ window.jfdSavedNoActionReason=String(data.rNoActionReason||data.noActionReason||'');
  window.jfdSavedOtherAction=String(data.otherAction||'');
  savedActions.forEach(raw=>{let value=String(raw);if(value==="EMERGENCY_MEDICAL_CARE")value="EMERGENCY_MEDICAL_CARE||PROVIDE_BASIC_LIFE_SUPPORT";const option=NERIS_ACTION_TACTICS.find(x=>x.value===value||x.label===value);const code=value==="NO_ACTION"?"NO_ACTION":option?.value||value;const input=[...document.querySelectorAll("[data-action]")].find(x=>x.dataset.action===code);if(input)input.checked=true;});
  if(savedActions.includes("NO_ACTION")){document.querySelectorAll("[data-action]:not(#actionNone)").forEach(x=>x.checked=false);}
