@@ -1309,7 +1309,7 @@ async function renderNerisReviewQueue(){
   const r=await db.from("incidents").select("cad,type,location,reports").order("updated_at",{ascending:false}).limit(100);
   if(r.error){list.innerHTML='<p class="text-sm text-red-600">'+esc(r.error.message)+'</p>';return}
   const rows=[];
-  (r.data||[]).forEach(i=>(Array.isArray(i.reports)?i.reports:[]).forEach((rep,idx)=>{if(rep.status==="ready_for_neris")rows.push({i,rep,idx})}));
+  (r.data||[]).forEach(i=>(Array.isArray(i.reports)?i.reports:[]).forEach((rep,idx)=>{if(jfdReportNeedsNeris(rep))rows.push({i,rep,idx})}));
   list.innerHTML=rows.map(x=>{
     const reportTitle=reportTypeLabel(x.rep);
     const data=x.rep.data||{};
@@ -1324,7 +1324,7 @@ window.adminSubmitReport=async function(cad,idx){
   const incident=await db.from("incidents").select("*").eq("cad",cad).maybeSingle();if(incident.error||!incident.data)return alert(incident.error?.message||"Incident not found.");const incidentData=incident.data;
   if(!incidentData)return alert("Incident not found.");
   const reports=Array.isArray(incidentData.reports)?incidentData.reports:[],rep=reports[idx];if(!rep)return alert("Report not found.");
-  if(rep.status!=="ready_for_neris")return alert("This report is not awaiting NERIS review. It cannot be submitted from this action.");
+  if(!jfdReportNeedsNeris(rep))return alert("This report is not a finished, unsubmitted NERIS report. Drafts and reports already accepted by NERIS cannot be submitted.");
   const details=await db.from("incident_details").select("*").eq("cad",cad).maybeSingle();
   if(details.error)return alert(details.error.message);
   const incidentId=Number(details.data?.incident_id||0)||null;
@@ -2503,7 +2503,7 @@ async function openSavedReport(cad,reportId){
     const kind=String(rep.report_type||"").startsWith("pcr_")?"pcr":"fire",title=rep.data?.rUnifiedIncidentReport?"Incident Report":kind==="pcr"?"Patient Care Report":"Fire Incident Report",statusLabel={draft:"Draft",complete:"Completed",ready_for_neris:"Awaiting NERIS Review",submitted_to_neris:"Submitted to NERIS",neris_deleted:"Deleted from NERIS"}[rep.status]||humanReportKey(rep.status||"Saved"),m=ensureSavedReportViewer(),d=rep.data||{};
     $("savedReportViewerTitle").textContent=title;$("savedReportViewerSub").textContent="CAD "+(i.cad||"")+" · "+(i.location||"Location not provided");
     const isAdmin=profile?.app_role==="admin",isPcr=kind==="pcr",canEdit=rep.status==="draft"||(isAdmin&&rep.status!=="submitted_to_neris"),reviewIndex=reports.findIndex(x=>String(x?.report_id||"")===String(reportId||"")),actions=$("savedReportViewerActions");
-    actions.innerHTML='<span class="px-3 py-2 rounded-lg bg-slate-100 text-slate-700 font-bold text-sm">'+esc(statusLabel)+'</span>'+(canEdit?'<button type="button" data-edit-cad="'+esc(cad)+'" data-edit-report-id="'+esc(reportId)+'" class="bg-slate-950 text-white px-4 py-2 rounded-lg font-bold">Edit Report</button>':"")+(isAdmin&&rep.status==="ready_for_neris"?'<button type="button" onclick="window.adminSubmitReport('+JSON.stringify(cad)+','+JSON.stringify(reviewIndex)+')" class="bg-amber-600 text-white px-4 py-2 rounded-lg font-bold">Submit to NERIS</button>':"")+(isAdmin&&rep.status==="submitted_to_neris"?'<button type="button" onclick="window.adminDeleteNerisIncident('+JSON.stringify(cad)+','+JSON.stringify(reportId)+')" class="bg-red-700 text-white px-4 py-2 rounded-lg font-bold">Delete from NERIS</button>':"")+(isAdmin?'<button type="button" onclick="window.downloadIncidentPdf('+JSON.stringify(cad)+','+JSON.stringify(reportId)+')" class="bg-blue-700 text-white px-4 py-2 rounded-lg font-bold">Download PDF</button><button type="button" onclick="window.emailIncidentPdf('+JSON.stringify(cad)+','+JSON.stringify(reportId)+')" class="bg-emerald-700 text-white px-4 py-2 rounded-lg font-bold">Email PDF</button><button type="button" onclick="window.adminDeleteReportFromButton({dataset:{cad:'+JSON.stringify(cad)+',reportId:'+JSON.stringify(reportId)+'}})" class="bg-red-600 text-white px-4 py-2 rounded-lg font-bold">Delete from JFDRMS</button>':"")+'<button type="button" onclick="window.closeSavedReportViewer()" class="border px-4 py-2 rounded-lg font-bold">Close</button>';
+    actions.innerHTML='<span class="px-3 py-2 rounded-lg bg-slate-100 text-slate-700 font-bold text-sm">'+esc(statusLabel)+'</span>'+(canEdit?'<button type="button" data-edit-cad="'+esc(cad)+'" data-edit-report-id="'+esc(reportId)+'" class="bg-slate-950 text-white px-4 py-2 rounded-lg font-bold">Edit Report</button>':"")+(isAdmin&&jfdReportNeedsNeris(rep)?'<button type="button" onclick="window.adminSubmitReport('+JSON.stringify(cad)+','+JSON.stringify(reviewIndex)+')" class="bg-amber-600 text-white px-4 py-2 rounded-lg font-bold">Submit to NERIS</button>':"")+(isAdmin&&rep.status==="submitted_to_neris"?'<button type="button" onclick="window.adminDeleteNerisIncident('+JSON.stringify(cad)+','+JSON.stringify(reportId)+')" class="bg-red-700 text-white px-4 py-2 rounded-lg font-bold">Delete from NERIS</button>':"")+(isAdmin?'<button type="button" onclick="window.downloadIncidentPdf('+JSON.stringify(cad)+','+JSON.stringify(reportId)+')" class="bg-blue-700 text-white px-4 py-2 rounded-lg font-bold">Download PDF</button><button type="button" onclick="window.emailIncidentPdf('+JSON.stringify(cad)+','+JSON.stringify(reportId)+')" class="bg-emerald-700 text-white px-4 py-2 rounded-lg font-bold">Email PDF</button><button type="button" onclick="window.adminDeleteReportFromButton({dataset:{cad:'+JSON.stringify(cad)+',reportId:'+JSON.stringify(reportId)+'}})" class="bg-red-600 text-white px-4 py-2 rounded-lg font-bold">Delete from JFDRMS</button>':"")+'<button type="button" onclick="window.closeSavedReportViewer()" class="border px-4 py-2 rounded-lg font-bold">Close</button>';
     actions.onclick=async event=>{
       const editButton=event.target.closest("[data-edit-report-id]");
       if(!editButton||!actions.contains(editButton))return;
@@ -2533,6 +2533,7 @@ async function fetchAllIncidentsForReports(){
   return rows;
 }
 function reportTypeLabel(rep){return rep?.report_type==="cancelled_en_route"?"Cancelled En Route":rep?.data?.rUnifiedIncidentReport?"Incident Report":String(rep?.report_type||"").startsWith("pcr_")?"Patient Care Report":"Fire Incident Report";}
+function jfdReportNeedsNeris(rep){return !!rep&&rep.report_type!=="cancelled_en_route"&&rep.status!=="submitted_to_neris"&&rep.status!=="neris_deleted"&&(rep.status==="ready_for_neris"||((rep.status==="draft"||rep.status==="complete"||rep.status==="completed")&&!!rep.finished_at));}
 function reportStatusLabel(status){return ({draft:"Draft",complete:"Completed",ready_for_neris:"Awaiting NERIS Review",submitted_to_neris:"Submitted to NERIS",neris_deleted:"Deleted from NERIS"}[status]||humanReportKey(status||"Saved"));}
 function reportsHome(){
  const rows=window._jfdReportRows||[],c={draft:0,fire:0,pcr:0,ready_for_neris:0,submitted_to_neris:0,neris_deleted:0},readyIncidentCads=new Set();
@@ -2543,11 +2544,11 @@ function reportsHome(){
  rows.forEach(x=>{
    c[x.rep.status]=(c[x.rep.status]||0)+1;
    if(reportTypeLabel(x.rep)==="Patient Care Report")c.pcr++;else c.fire++;
-   if(x.rep.status==="ready_for_neris")readyIncidentCads.add(String(x.i?.cad||""));
+   if(jfdReportNeedsNeris(x.rep))readyIncidentCads.add(String(x.i?.cad||""));
  });
  c.ready_for_neris=[...readyIncidentCads].filter(Boolean).length;
  const card=(title,desc,count,accent,view)=>'<button type="button" onclick="openReportView(\''+view+'\')" class="text-left card p-5 hover:shadow-md transition border-l-4 '+accent+'"><div class="flex items-start justify-between gap-3"><div><h2 class="font-black text-lg">'+title+'</h2><p class="text-sm text-slate-500 mt-1">'+desc+'</p></div><span class="text-2xl font-black">'+count+'</span></div></button>';
- return '<div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">'+card("Search Reports","Search all reports by CAD, address, name, keyword, date, or type.","","border-slate-900","search")+card("Report Drafts","Reports that have been started and are still editable.",c.draft,"border-blue-600","draft")+card("Incident Reports","Unified incident reports and legacy fire reports.",c.fire,"border-red-600","fire")+card("Patient Care Reports","Patient care reports and protected clinical records.",c.pcr,"border-emerald-600","pcr")+card("Awaiting NERIS Review","Completed incidents waiting for administrator review and submission.",c.ready_for_neris,"border-amber-600","ready_for_neris")+card("Submitted to NERIS","Reports currently retained in NERIS.",c.submitted_to_neris,"border-violet-600","submitted_to_neris")+card("Deleted from NERIS","Reports retained in JFDRMS after administrator deletion from NERIS.",c.neris_deleted,"border-red-600","neris_deleted")+'</div><div class="card p-5 mt-5 bg-slate-50"><h3 class="font-black">Incident workflow</h3><p class="text-sm text-slate-600 mt-1">Reports are saved as drafts while being written. When an incident is finished, all reports attached to that incident move together into the NERIS review queue.</p></div>';
+ return '<div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">'+card("Search Reports","Search all reports by CAD, address, name, keyword, date, or type.","","border-slate-900","search")+card("Report Drafts","Reports that have been started and are still editable.",c.draft,"border-blue-600","draft")+card("Incident Reports","Unified incident reports and legacy fire reports.",c.fire,"border-red-600","fire")+card("Patient Care Reports","Patient care reports and protected clinical records.",c.pcr,"border-emerald-600","pcr")+card("Awaiting NERIS Review","Completed incidents waiting for administrator review and submission.",c.ready_for_neris,"border-amber-600","ready_for_neris")+card("Completed Reports","Reports confirmed as accepted by NERIS.",c.submitted_to_neris,"border-violet-600","submitted_to_neris")+card("Deleted from NERIS","Reports retained in JFDRMS after administrator deletion from NERIS.",c.neris_deleted,"border-red-600","neris_deleted")+'</div><div class="card p-5 mt-5 bg-slate-50"><h3 class="font-black">Incident workflow</h3><p class="text-sm text-slate-600 mt-1">Reports are saved as drafts while being written. When an incident is finished, all reports attached to that incident move together into the NERIS review queue.</p></div>';
 }
 function reportBack(){return '<button type="button" onclick="renderReports()" class="border px-3 py-2 rounded-lg font-bold">← Reports</button>';}
 function reportRowsHtml(items){
@@ -2555,11 +2556,11 @@ function reportRowsHtml(items){
  (items||[]).forEach(x=>{const cad=String(x.i?.cad||"NO-CAD-"+(x.i?.location||"incident"));(groups[cad]||(groups[cad]=[])).push(x);});
  const list=Object.values(groups);
  return list.length?list.map(group=>{
-   const primary=group.find(v=>v.rep?.status==="ready_for_neris")||group.find(v=>!String(v.rep?.report_type||"").startsWith("pcr_")&&!v.rep?.data?.isPatientCareReport)||group[0];
+   const primary=group.find(v=>jfdReportNeedsNeris(v.rep))||group.find(v=>!String(v.rep?.report_type||"").startsWith("pcr_")&&!v.rep?.data?.isPatientCareReport)||group[0];
    const x=primary,allReports=group.map(v=>v.rep),cad=String(x.i?.cad||""),rid=String(x.rep?.report_id||"");
-   const ready=allReports.some(r=>r.status==="ready_for_neris"),submitted=allReports.some(r=>r.status==="submitted_to_neris"),deleted=allReports.some(r=>r.status==="neris_deleted"),drafts=allReports.some(r=>r.status==="draft");
-   const status=ready?"Awaiting NERIS Review":submitted?"Submitted to NERIS":deleted?"Deleted from NERIS":drafts?"Draft":reportStatusLabel(x.rep?.status)||"Saved";
-   const canOpen=!!cad&&!!rid, canSubmit=profile?.app_role==="admin"&&ready;
+   const ready=allReports.some(jfdReportNeedsNeris),submitted=allReports.some(r=>r.status==="submitted_to_neris"),deleted=allReports.some(r=>r.status==="neris_deleted"),drafts=allReports.some(r=>r.status==="draft"&&!jfdReportNeedsNeris(r));
+   const status=ready?"Awaiting NERIS Submission":submitted?"Completed — accepted by NERIS":deleted?"Deleted from NERIS":drafts?"Draft":reportStatusLabel(x.rep?.status)||"Saved";
+   const canOpen=!!cad&&!!rid, canSubmit=profile?.app_role==="admin"&&allReports.some(jfdReportNeedsNeris);
    const button=(label,cls,action)=>'<button type="button" '+(canOpen?'':'disabled ')+'data-cad="'+esc(cad)+'" data-report-id="'+esc(rid)+'" data-report-action="'+action+'" onclick="window.jfdHandleReportAction(this)" class="'+cls+'">'+label+'</button>';
    const actions=(profile?.app_role==="admin"&&x.rep?.status!=="submitted_to_neris"?'<button type="button" data-edit-cad="'+esc(cad)+'" data-edit-report-id="'+esc(rid)+'" onclick="return window.editSavedReportFromButton(this)" class="bg-indigo-700 text-white px-3 py-2 rounded-lg text-sm font-bold">Edit Report</button>':"")+
      button("Open PDF","bg-slate-950 text-white px-3 py-2 rounded-lg text-sm font-bold","open")+
@@ -2594,7 +2595,7 @@ function openReportView(view){
  const list=$("reportsList"),rows=window._jfdReportRows||[];
  if(view==="search"){list.innerHTML='<div class="flex justify-between items-center mb-4">'+reportBack()+'<h2 class="text-xl font-black">Search Reports</h2></div><div class="card p-5"><div class="grid md:grid-cols-4 gap-2"><input id="completedReportSearch" class="border rounded p-2" placeholder="Address, name, keyword, CAD..."><input id="completedReportFrom" type="date" class="border rounded p-2"><input id="completedReportTo" type="date" class="border rounded p-2"><select id="reportSearchType" class="border rounded p-2"><option value="">All report types</option><option value="fire">Incident Reports</option><option value="pcr">Patient Care Reports</option></select><select id="reportSearchShift" class="border rounded p-2"><option value="">All shifts</option><option value="A">A Shift</option><option value="B">B Shift</option><option value="C">C Shift</option></select><button type="button" onclick="filterCompletedReports()" class="bg-slate-950 text-white rounded p-2 font-bold">Search</button></div><div id="completedReportSearchResults" class="mt-4"></div></div>';filterCompletedReports();return;}
  const title={draft:"Report Drafts",fire:"Incident Reports",pcr:"Patient Care Reports",ready_for_neris:"Awaiting NERIS Review",submitted_to_neris:"Submitted to NERIS",neris_deleted:"Deleted from NERIS"}[view]||"Reports";let items=rows;
- if(view==="draft")items=rows.filter(x=>x.rep.status==="draft");if(view==="fire")items=rows.filter(x=>reportTypeLabel(x.rep)!=="Patient Care Report");if(view==="pcr")items=rows.filter(x=>reportTypeLabel(x.rep)==="Patient Care Report");if(view==="ready_for_neris")items=rows.filter(x=>x.rep.status==="ready_for_neris");if(view==="submitted_to_neris")items=rows.filter(x=>x.rep.status==="submitted_to_neris");if(view==="neris_deleted")items=rows.filter(x=>x.rep.status==="neris_deleted");
+ if(view==="draft")items=rows.filter(x=>x.rep.status==="draft");if(view==="fire")items=rows.filter(x=>reportTypeLabel(x.rep)!=="Patient Care Report");if(view==="pcr")items=rows.filter(x=>reportTypeLabel(x.rep)==="Patient Care Report");if(view==="ready_for_neris")items=rows.filter(x=>jfdReportNeedsNeris(x.rep));if(view==="submitted_to_neris")items=rows.filter(x=>x.rep.status==="submitted_to_neris");if(view==="neris_deleted")items=rows.filter(x=>x.rep.status==="neris_deleted");
  list.innerHTML='<div class="flex justify-between items-center mb-4">'+reportBack()+'<h2 class="text-xl font-black">'+title+'</h2></div>'+reportRowsHtml(items);
 }
 async function renderReports(){
@@ -3007,7 +3008,7 @@ async function submitReportToNeris(data,incidentId,explicitAdminReview=false,rep
   const check=await fetch("/api/neris",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({action:"submit",payload,incident_id:incidentId,cad,report_id:reportId})});
   let body={};try{body=await check.json();}catch{}
   if(!check.ok||body.ok===false)return {ok:false,error:body.error||"NERIS submission failed",details:body.details||body.response||null};
-  const ins=await db.rpc("record_neris_submission",{p_incident_id:Number(incidentId),p_cad:String(cad),p_report_id:String(reportId),p_neris:{...body,neris_incident_id:body.neris_incident_id||body.id||null},p_payload:{payload}});
+  const ins=await db.rpc("record_neris_submission",{p_incident_id:Number(incidentId),p_cad:String(cad),p_report_id:String(reportId),p_neris:{...body,neris_incident_id:body.neris_incident_id||body.id||null},p_payload:{payload,report_id:String(reportId)}});
   if(ins.error)return {ok:false,error:"NERIS accepted the incident, but RMS could not record the submission: "+ins.error.message,neris:body};
   return {ok:true,neris:body};
 }
@@ -3027,7 +3028,7 @@ async function saveReportDraft(kind,silent=false){
     const reports=Array.isArray(existing.data?.reports)?existing.data.reports:[];
     const idx=editingId?reports.findIndex(x=>String(x?.report_id||"")===editingId):-1;
     if(editingId&&idx<0)throw new Error("This saved report could not be found. No duplicate was created; reopen the report and try again.");
-    if(idx>=0)reports[idx]={...reports[idx],...report};else reports.unshift(report);
+    if(idx>=0){const prior=reports[idx],preserveFinished=prior?.status!=="draft"||!!prior?.finished_at;reports[idx]={...prior,...report,...(preserveFinished?{status:prior.status,finished_at:prior.finished_at||report.finished_at,validation:prior.validation||report.validation}:{})};}else reports.unshift(report);
     const upd=await db.from("incidents").update({reports,updated_at:new Date().toISOString()}).eq("cad",m.dataset.cad||"").select("cad").maybeSingle();if(upd.error)throw new Error(upd.error.message);if(!upd.data?.cad)throw new Error("The incident record was not updated. Check that this report is attached to the correct incident and try again.");
     const check=await db.from("incidents").select("reports").eq("cad",m.dataset.cad||"").maybeSingle();
     if(check.error)throw new Error("The report save was sent but could not be verified: "+check.error.message);
