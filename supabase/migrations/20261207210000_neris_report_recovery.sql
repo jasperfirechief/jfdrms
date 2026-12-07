@@ -209,7 +209,8 @@ where exists (
 -- Only fill NULL columns and match by the saved apparatus_id. The existing RMS
 -- normalizer treats these date/time strings as UTC, so retain that interpretation.
 update public.incident_units iu
-set enroute_time = coalesce(iu.enroute_time,
+set apparatus_id = coalesce(iu.apparatus_id, (a.value->>'apparatus_id')::bigint),
+    enroute_time = coalesce(iu.enroute_time,
       case when length(a.value->'times'->>'enroute') >= 16
                  and substring(a.value->'times'->>'enroute', 5, 1) = '-'
                  and substring(a.value->'times'->>'enroute', 11, 1) = 'T'
@@ -236,7 +237,17 @@ cross join lateral pg_catalog.jsonb_array_elements(
   coalesce(r.value->'data'->'responding_apparatus', '[]'::jsonb)
 ) a(value)
 where iu.incident_id = d.incident_id
-  and iu.apparatus_id = (a.value->>'apparatus_id')::bigint;
+  and a.value->>'apparatus_id' is not null
+  and (
+    iu.apparatus_id = (a.value->>'apparatus_id')::bigint
+    or (
+      iu.apparatus_id is null
+      and (select count(*) from public.incident_units iu2 where iu2.incident_id = d.incident_id) = 1
+      and (select count(*) from pg_catalog.jsonb_array_elements(
+        coalesce(r.value->'data'->'responding_apparatus', '[]'::jsonb)
+      )) = 1
+    )
+  );
 
 update public.incident_details d
 set status = 'awaiting_neris'
