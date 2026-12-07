@@ -151,30 +151,52 @@ async function makeIncidentPdf(incident) {
   return makePdf(incident,reports);
 }
 
+function applyApprovedSwapOverlayToAssignments(assignments,events,people){
+  const rows=(assignments||[]).map(a=>({...a,daily_personnel_assignments:[...(a.daily_personnel_assignments||[])]}));
+  for(const event of events||[]){
+    if(event.event_type!=="swap"||!event.personnel_id||!event.replacement_personnel_id)continue;
+    const originalId=Number(event.personnel_id),replacementId=Number(event.replacement_personnel_id);
+    const source=rows.find(a=>(a.daily_personnel_assignments||[]).some(p=>Number(p.personnel_id)===originalId));
+    const original=source?.daily_personnel_assignments?.find(p=>Number(p.personnel_id)===originalId);
+    const replacement=(people||[]).find(p=>Number(p.id)===replacementId);
+    if(!source||!original||!replacement)continue;
+    const stationId=Number(event.station_id||source.station_id),apparatusId=Number(event.apparatus_id||source.apparatus_id);
+    const target=rows.find(a=>Number(a.station_id)===stationId&&Number(a.apparatus_id)===apparatusId)||source;
+    if(rows.some(a=>(a.daily_personnel_assignments||[]).some(p=>Number(p.personnel_id)===replacementId)))continue;
+    if(event.is_full_shift)source.daily_personnel_assignments=source.daily_personnel_assignments.filter(p=>Number(p.personnel_id)!==originalId);
+    const substitute={...original,personnel_id:replacementId,personnel:replacement,swap_replacement:true,swap_original_id:originalId};
+    if(!event.is_full_shift){substitute.scheduled_start_time=event.start_time||original.scheduled_start_time;substitute.scheduled_end_time=event.end_time||original.scheduled_end_time;}
+    target.daily_personnel_assignments.push(substitute);
+  }
+  return rows;
+}
+
 async function makeStaffingPdf(date, rows, assignments, events, people, stations, apparatus, specialEvents=[]) {
   const sections=[];
   const isTestAccount=p=>["ff@test.com","officer@test.com"].includes(String(p&&p.email||"").trim().toLowerCase());
   const personName=id=>{const p=(people||[]).find(x=>Number(x.id)===Number(id));return p?[p.first_name,p.last_name].filter(Boolean).join(" "):"Unknown employee"};
   const stationName=id=>(stations||[]).find(x=>Number(x.station_id)===Number(id))?.station_name||("Station "+id);
   const apparatusName=id=>(apparatus||[]).find(x=>Number(x.apparatus_id)===Number(id))?.unit_number||("Apparatus "+id);
-  let swapCount=0;
+  let swapCount=0;\n  const effectiveAssignedIds=new Set();
   const leaveCounts={sick:0,vacation:0,kelly_day:0,other:0};
   for(const r of rows||[]){
     const section={title:(r.shift||"SHIFT")+" SHIFT • "+date,rows:[]};
     section.rows.push(["Shift",r.shift],["Record",r.staffing_id],["Created",fmtDateTime(r.created_at)]);
     const apps=(assignments||[]).filter(a=>Number(a.staffing_id)===Number(r.staffing_id));
+    const shiftEvents=(events||[]).filter(e=>Number(e.staffing_id)===Number(r.staffing_id));
+    const effectiveApps=applyApprovedSwapOverlayToAssignments(apps,shiftEvents,people);
     const onDutyIds=new Set();
-    const stationIds=[...new Set(apps.map(a=>Number(a.station_id)))].sort((a,b)=>a-b);
+    const stationIds=[...new Set(effectiveApps.map(a=>Number(a.station_id)))].sort((a,b)=>a-b);
     section.rows.push(["ON-DUTY PERSONNEL • STATION / APPARATUS / ROLE",""]);
     for(const stationId of stationIds){
-      const stationApps=apps.filter(a=>Number(a.station_id)===stationId);
+      const stationApps=effectiveApps.filter(a=>Number(a.station_id)===stationId);
       section.rows.push(["",stationName(stationId)]);
       for(const a of stationApps){
         const crew=(a.daily_personnel_assignments||[]).filter(p=>!isTestAccount(p.personnel));
         const roleOrder={driver:0,officer:1,firefighter:2};
         crew.sort((x,y)=>(roleOrder[x.assignment_role]??9)-(roleOrder[y.assignment_role]??9));
         const crewText=crew.map(p=>{
-          if(p.personnel_id)onDutyIds.add(Number(p.personnel_id));
+          if(p.personnel_id){onDutyIds.add(Number(p.personnel_id));effectiveAssignedIds.add(Number(p.personnel_id));}
           const role=String(p.assignment_role||"crew").replace(/^./,s=>s.toUpperCase());
           return role+": "+(p.personnel?.first_name||"")+" "+(p.personnel?.last_name||"");
         }).join(" | ");
@@ -210,7 +232,7 @@ async function makeStaffingPdf(date, rows, assignments, events, people, stations
       const replacement=e.replacement_personnel_id?personName(e.replacement_personnel_id):"";
       const kind=e.event_type==="swap"?"PERSONNEL SWAP":String(e.leave_type||"leave").replace(/_/g," ").toUpperCase();
       const duration=fmtShiftDuration(e);
-      const replacementAssignment=e.event_type==="swap"?(apps.find(a=>(a.daily_personnel_assignments||[]).some(p=>Number(p.personnel_id)===Number(e.replacement_personnel_id)))):null;
+      const replacementAssignment=e.event_type==="swap"?(effectiveApps.find(a=>(a.daily_personnel_assignments||[]).some(p=>Number(p.personnel_id)===Number(e.replacement_personnel_id)))):null;
       const locationStation=e.station_id||replacementAssignment?.station_id;
       const locationApparatus=e.apparatus_id||replacementAssignment?.apparatus_id;
       const location=[locationStation?stationName(locationStation):"",locationApparatus?apparatusName(locationApparatus):""].filter(Boolean).join(" / ");
@@ -221,7 +243,7 @@ async function makeStaffingPdf(date, rows, assignments, events, people, stations
     sections.push(section);
   }
   const summaryRows=[
-    ["Assigned personnel (unique)",String(new Set((assignments||[]).flatMap(a=>(a.daily_personnel_assignments||[]).filter(p=>!isTestAccount(p.personnel)).map(p=>Number(p.personnel_id)).filter(Boolean))).size)],
+    ["Assigned personnel (unique)",String(effectiveAssignedIds.size)],
     ["Personnel swaps",String(swapCount)],
     ["Sick leave entries",String(leaveCounts.sick)],
     ["Vacation leave entries",String(leaveCounts.vacation)],
