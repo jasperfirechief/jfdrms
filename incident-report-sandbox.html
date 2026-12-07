@@ -297,7 +297,7 @@ function validate(){
  if(!$('location').value)e.push('Incident location is required.');
  const incidentDate=$('date').value||'';
  const dateFor=k=>document.querySelector('[data-main-time-same="'+k+'"]')?.checked!==false?incidentDate:document.querySelector('[data-main-time-date="'+k+'"]')?.value||incidentDate;
- const stamp=(date,time)=>{const t=jfdParseTime24(time);return date&&t?Date.parse(date+'T'+t+':00'):NaN};
+ const stamp=(date,time)=>{const t=jfdParseTime24(time);if(!date||!t)return NaN;const [y,m,d]=date.split('-').map(Number),[h,min]=t.split(':').map(Number);return [y,m,d,h,min].every(Number.isFinite)?Date.UTC(y,m-1,d,h,min):NaN};
  for(const [id,label] of [['dispatch','Dispatch'],['enroute','En Route'],['onscene','On Scene'],['service','In Service']])if(!validTime($(id).value))e.push(label+' time is required in 24-hour HH:MM format.');
  const mainSequence=['dispatch','enroute','onscene','cancelled','service'].filter(k=>String($(k).value||'').trim());let mainPrior=null;
  mainSequence.forEach(k=>{const t=stamp(dateFor(k),$(k).value);if(!Number.isFinite(t)){if(String($(k).value||'').trim())e.push(k+' time must use valid 24-hour HH:MM format.');return;}if(mainPrior!==null&&t<mainPrior)e.push(k+' time must not be earlier than the preceding incident response time. Check its date.');mainPrior=t;});
