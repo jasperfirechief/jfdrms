@@ -2719,6 +2719,7 @@ function collectReportFormData(){
   const aids=window.jfdAids||{};
   data.aid_records=Array.isArray(aids.fd)?aids.fd.map(x=>({...x})):[];
   data.nonfd_aid_records=Array.isArray(aids.nonfd)?aids.nonfd.map(x=>({...x})):[];
+  Object.assign(data,window.jfdCollectNerisActions?window.jfdCollectNerisActions():{action_taken:false,no_action_taken:false,actions_taken:[]});
   return data;
 }
 function nerisIso(v,fallback){const iso=jfdCentralIso(v);return iso||fallback;}
