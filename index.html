@@ -1794,8 +1794,9 @@ async function renderStaffingCalendarDetails(date,shift){
     const eventHtml=(ev.data||[]).filter(x=>x.person?.role!=="clerk"&&x.replacement?.role!=="clerk").map(x=>{
       const person=x.person||{};
       const replacement=x.replacement||{};
-      const st=stations.find(z=>Number(z.station_id)===Number(x.station_id));
-      const ap=apparatus.find(z=>Number(z.apparatus_id)===Number(x.apparatus_id));
+      const replacementAssignment=effectiveRows.find(a=>(a.daily_personnel_assignments||[]).some(p=>Number(p.personnel_id)===Number(x.replacement_personnel_id)));
+      const st=stations.find(z=>Number(z.station_id)===Number(x.station_id||replacementAssignment?.station_id));
+      const ap=apparatus.find(z=>Number(z.apparatus_id)===Number(x.apparatus_id||replacementAssignment?.apparatus_id));
       const duration=staffEventDuration(x);
       const type=x.event_type==="swap"?"Personnel swap":(String(x.leave_type||"Leave").replace("_"," "));
       const dateInfo=x.event_type==="swap"?("Effective "+(x.effective_date||"Not set")):("Leave "+(x.leave_start_date||"Not set")+(x.leave_end_date?" through "+x.leave_end_date:" (ongoing)"));
