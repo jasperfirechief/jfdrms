@@ -1330,6 +1330,7 @@ window.adminSubmitReport=async function(cad,idx){
   const selectedActions=Array.isArray(actionData.actions_taken)?actionData.actions_taken:[];
   const invalidActions=selectedActions.filter(x=>!allowedActions.has(String(x)));
   if(Array.isArray(actionData.legacy_actions_unmapped)&&actionData.legacy_actions_unmapped.length)return alert("This report still has previous action selections that have not been reviewed: "+actionData.legacy_actions_unmapped.join(", ")+". Edit the report and resolve them before submitting.");
+  if(Array.isArray(actionData.action_selection_incomplete)&&actionData.action_selection_incomplete.length)return alert("Complete every selected NERIS action and sub-action before submitting: "+actionData.action_selection_incomplete.join(", ")+".");
   if(invalidActions.length)return alert("This saved report still has legacy or invalid action selections: "+invalidActions.join(", ")+". Open Edit Report, replace them with the new NERIS action choices, save, and then submit.");
   if(actionData.action_taken===true&&(!selectedActions.length||actionData.no_action_taken===true))return alert("Open Edit Report and select the actual NERIS action or actions taken.");
   if(actionData.no_action_taken===true&&!actionData.rNoActionReason)return alert("Open Edit Report and select the NERIS reason no action was taken.");
