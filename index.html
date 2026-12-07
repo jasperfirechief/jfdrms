@@ -1376,127 +1376,23 @@ function jfdValidateResponseChronology(times,labels,fallbackDate,prefix){
   return errors;
 }
 async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
-  const errors=[],warnings=[];
-  if(!incidentId)return {ok:false,errors:["This report must be attached to an incident before NERIS review."],warnings};
-  let i=null;
-  if(profile?.app_role==="clerk"){const safe=await db.rpc("clerk_search_incident_reports");if(safe.error)throw new Error(safe.error.message);i=(safe.data||[]).find(x=>String(x.cad)===String(cad||""))||{};}
-  else{const ir=await db.from("incidents").select("*").eq("cad",cad||"").maybeSingle();if(ir.error)throw new Error(ir.error.message);i=ir.data||{};}
-  const dr=await db.from("incident_details").select("*").eq("incident_id",incidentId).maybeSingle();if(dr.error)throw new Error(dr.error.message);
-  const d=dr.data||{},reports=Array.isArray(i.reports)?i.reports:[];
-  const all=reports.map(x=>x?.data||{}).concat(currentData||{});
-  const typeText=all.map(x=>[x.rPrimaryIncidentType,x.rSecondaryIncidentType,x.rIncidentType,x.rIncidentTypes,x.incident_types].filter(Boolean).flatMap(x=>Array.isArray(x)?x:[x]).join(" ")).join(" ").toUpperCase();
-  const fireType=/FIRE|STRUCTURE_FIRE|WILDLAND|VEHICLE_FIRE/.test(typeText),medicalType=/MEDICAL|EMS/.test(typeText);
-  // Form kind is not an incident classification: apply fire/medical requirements
-  // only when the actual incident types call for them.
-  const finalFire=fireType,finalMedical=medicalType;
-  const incidentNumber=i.incident_number||i.cad||all.map(x=>x.rCad).find(Boolean)||"";
-  const dispatchNumber=i.dispatch_incident_number||i.cad||i.active911_number||all.map(x=>x.rCad).find(Boolean)||"";
-  const location=i.location||all.map(x=>x.rLocation).find(Boolean)||"";
-  if(!incidentNumber)errors.push("Incident Number is required for NERIS review.");
-  if(!dispatchNumber)errors.push("Dispatch Incident Number is required for NERIS review.");
-  if(!location)errors.push("Incident location is required for NERIS review.");
-  const dispatchSource=all.find(x=>x.rDispatch||x.dispatch_time)||{};
-  const cadDispatch=nerisCadDispatchTimestamp({...dispatchSource,dispatch_time:dispatchSource.rDispatch||dispatchSource.dispatch_time||i.dispatch_time,rDate:dispatchSource.rDate||i.dispatch_time});
-  if(!cadDispatch)errors.push("CAD dispatch time is required to populate NERIS Call Arrival, Call Answered, and Call Create.");
-  const unified=all.filter(x=>x.rUnifiedIncidentReport===true||x.sandboxRecord);
-  const validationSource=unified.length?unified:all;
-  if(unified.length){
-    const report=unified[0],times=report.sandboxRecord?.times||{},date=report.rDate||report.sandboxRecord?.incident?.date||jfdSplitCentralDateTime(i.dispatch_time)?.date||String(i.dispatch_time||"").slice(0,10),dates=report.sandboxRecord?.timeDates||{};
-    const incidentTimes={dispatch:report.rDispatch||times.dispatch,enroute:report.rEnroute||times.enRoute,onScene:report.rOnscene||times.onScene,cancelled:report.rCancelled||times.cancelled,inService:report.rInService||report.rCleared||times.inService};
-    for(const [key,label] of [["dispatch","Dispatch"],["enroute","En Route"],["onScene","On Scene"],["inService","In Service"]])if(!incidentTimes[key])errors.push("Incident "+label+" time is required.");
-    errors.push(...jfdValidateResponseChronology(incidentTimes,[["dispatch","Dispatch"],["enroute","En Route"],["onScene","On Scene"],["cancelled","Cancelled"],["inService","In Service"]],date,"Incident "));
-    if(!String(report.completed_by||report.rCompletedBy||"").trim())errors.push("Completed By is required.");
-    const actionChosen=report.no_action_taken===true||report.action_taken===true||(Array.isArray(report.actions_taken)&&report.actions_taken.length>0)||(Array.isArray(report.sandboxRecord?.actions)&&report.sandboxRecord.actions.length>0)||!!report.other_action_text;
-    if(!actionChosen)errors.push("Select at least one action taken, or select None.");
-  }
-  const responders=validationSource.flatMap(x=>Array.isArray(x.responding_apparatus)?x.responding_apparatus:[]).filter(x=>x.unit_number);
-  if(!responders.length)errors.push("At least one responding department unit is required.");
-  responders.forEach(unit=>{
-    const t=unit.times||{},cancelled=t.cancelled||unit.cancelled_time,unitName=(unit.unit_number||"Responding apparatus")+": ",incidentDate=all.find(x=>x.rDate)?.rDate||i.dispatch_time;
-    if(!t.dispatch)errors.push(unitName+"dispatch time is required.");
-    if(!cancelled){if(!t.enroute)errors.push(unitName+"en-route time is required.");if(!t.on_scene)errors.push(unitName+"on-scene time is required.");if(!t.in_service)errors.push(unitName+"in-service time is required.");}
-    errors.push(...jfdValidateResponseChronology(t,[["dispatch","Dispatch"],["enroute","En Route"],["on_scene","On Scene"],["cancelled","Cancelled"],["in_service","In Service"]],incidentDate,unitName));
+  if(!incidentId)return {ok:false,errors:["This report must be attached to an incident before NERIS review."],warnings:[]};
+  const ir=await db.from("incidents").select("*").eq("cad",cad||"").maybeSingle();
+  if(ir.error)throw new Error(ir.error.message);
+  if(!ir.data)return {ok:false,errors:["Incident record not found."],warnings:[]};
+  const dr=await db.from("incident_details").select("*").eq("incident_id",incidentId).maybeSingle();
+  if(dr.error)throw new Error(dr.error.message);
+  const reports=Array.isArray(ir.data.reports)?ir.data.reports:[];
+  const all=reports.map(x=>x?.data||{}).filter(Boolean);
+  if(!all.length&&currentData)all.push(currentData);
+  const merged={...Object.assign({},...all),...(dr.data||{}),...(currentData||{}),rCad:cad};
+  const arrayFields=["incident_types","patients","responding_apparatus","exposures","casualties","hazards","mitigationProtectiveActions","hazmatExposureConsequences","rescues","actions_taken","aid_records","nonfd_aid_records"];
+  arrayFields.forEach(key=>{
+    const rows=all.flatMap(x=>Array.isArray(x?.[key])?x[key]:[]);
+    if(rows.length)merged[key]=rows;
   });
-  if(!typeText.trim())errors.push("Select at least one applicable NERIS incident type.");
-  const fireSource=[...all].reverse().find(x=>x.rFireLoc)||{};
-  const selectedIncidentTypes=all.flatMap(x=>[x.rPrimaryIncidentType,x.rSecondaryIncidentType,x.rIncidentType,x.rIncidentTypes,x.incident_types].filter(Boolean).flatMap(v=>Array.isArray(v)?v:[v])).map(String);
-  const hasStructureFire=selectedIncidentTypes.some(x=>/STRUCTURE_FIRE|STRUCTURAL_INVOLVEMENT|ROOM_AND_CONTENTS_FIRE|CONFINED_COOKING_APPLIANCE_FIRE|CHIMNEY_FIRE/.test(x));
-  if(finalFire){
-    if(!fireSource.rFireLoc)errors.push("Fire Location is required for a fire incident.");
-    if(!fireSource.rWater||fireSource.rWater==="Hydrant")errors.push("Select a NERIS water supply option, including the hydrant flow category when applicable.");
-    if(!fireSource.rInvestigation)errors.push("Investigation Required? is required for fire incidents.");
-    if(fireSource.rInvestigation==="Yes"&&!fireSource.rInvestigationType)errors.push("Select the fire investigation type.");
-    if(fireSource.rFireLoc==="Structure"){
-      if(!String(fireSource.rFloor??"").trim()||!Number.isFinite(Number(fireSource.rFloor)))errors.push("Enter a numeric Floor of Origin for structure fires.");
-      if(!fireSource.rCondition)errors.push("Fire condition on arrival is required for structure fires.");
-      if(!fireSource.rDamageType)errors.push("Fire building damage type is required for structure fires.");
-      if(!fireSource.rRoom)errors.push("Room of Origin is required for structure fires.");
-      if(!fireSource.rCause)errors.push("Fire cause is required for structure fires.");
-    }
-    if(fireSource.rFireLoc==="Outside"&&!fireSource.rCauseOutside)errors.push("Outside Fire Cause is required for outside fires.");
-  }
-  if(hasStructureFire){
-    for(const [key,label] of [["rSmokePresence","Smoke alarm presence"],["rFireAlarm","Fire alarm presence"],["rOtherAlarm","Other alarm presence"],["rSuppression","Fire suppression presence"]]){
-      const value=fireSource[key];
-      if(!value||value==="Unknown")errors.push(label+" must be selected using a NERIS-supported value.");
-    }
-    if(selectedIncidentTypes.some(x=>x.includes("CONFINED_COOKING_APPLIANCE_FIRE"))&&(!fireSource.rCookingSuppression||fireSource.rCookingSuppression==="Unknown"))errors.push("Cooking fire suppression presence is required for confined cooking fires.");
-  }
-  const exposureRows=all.flatMap(x=>Array.isArray(x.exposures)?x.exposures:[]);
-  if(exposureRows.some(x=>x&&["EXTERNAL","EXTERNAL_EXPOSURE"].includes(String(x.type))&&!x.item_type))errors.push("Select the external property type for each external exposure.");
-  const casualtyRows=all.flatMap(x=>Array.isArray(x.casualties)?x.casualties:[]);
-  if(casualtyRows.some(x=>x&&["Rescued By Firefighter","Rescued By Firefighter RIT","Evacuation Assisted By Firefighter"].includes(x.rescue)&&!x.removal))errors.push("Select the removal type for each firefighter-performed rescue.");
-  const aidRows=all.flatMap(x=>Array.isArray(x.aid_records)?x.aid_records:[]);
-  if(aidRows.some(x=>x&&(!x.agency||!/^F[DM]\d{8}$/.test(String(x.agency).trim())||!x.type||!x.direction)))errors.push("Complete each mutual-aid record with a valid NERIS agency ID, aid type, and direction.");
-  const hazmatSource=[...all].reverse().find(x=>x.rHazDisposition||x.rHazEvacuated!==undefined)||{};
-  if(selectedIncidentTypes.some(x=>/^HAZSIT\|/.test(x))){
-    const hazDispositionValues=["COMPLETED_FIRE_SERVICE_ONLY","COMPLETED_WITH_FIRE_SERVICE_PRESENT","RELEASED_TO_COUNTY_AGENCY","RELEASED_TO_FEDERAL_AGENCY","RELEASED_TO_LOCAL_AGENCY","RELEASED_TO_PRIVATE_AGENCY","RELEASED_TO_PROPERTY_OWNER","RELEASED_TO_STATE_AGENCY"];
-    if(!hazDispositionValues.includes(hazmatSource.rHazDisposition))errors.push("Select a valid NERIS Hazardous Situation Disposition.");
-    const evacuatedValue=String(hazmatSource.rHazEvacuated??"").trim();
-    if(evacuatedValue===""||!Number.isInteger(Number(evacuatedValue))||Number(evacuatedValue)<0)errors.push("Enter a whole-number People Evacuated value for HazSit incidents (enter 0 if none).");
-    const chemNames=String(hazmatSource.rChemicalName||"").split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
-    const chemClasses=String(hazmatSource.rChemicalClass||"").split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
-    const validDotClass=value=>/^(?:CLASS\s*)?[1-9]$/i.test(String(value||"").trim())||["CORROSIVES","EXPLOSIVES","FLAMMABLE_LIQUIDS","FLAMMABLE_SOLIDS","GASES","MISCELLANEOUS_DANGEROUS_SUBSTANCES","OXIDIZERS","POISONS_AND_ETIOLOGIC_MATERIALS","RADIOACTIVE_MATERIALS"].includes(String(value||"").trim().toUpperCase());
-    if(chemNames.length&&(!chemClasses.length||chemClasses.some(x=>!validDotClass(x))||!hazmatSource.rChemicalRelease))errors.push("Complete each chemical with a valid DOT hazard class and release status.");
-  }
-  const patientRows=all.flatMap(x=>Array.isArray(x.patients)?x.patients:[]);
-  patientRows.forEach((p,i)=>{
-    const label="Patient "+(i+1)+": ";
-    if(!String(p?.name||"").trim())errors.push(label+"patient name is required (Skip if genuinely unknown).");
-    if(!String(p?.dob||"").trim()&&!String(p?.age??"").trim())errors.push(label+"enter date of birth or age (Skip if genuinely unknown).");
-    if(!String(p?.careProvided||"").trim())errors.push(label+"select whether care was provided (Skip if unknown).");
-    if(!String(p?.careNarrative||"").trim()&&!(Array.isArray(p?.careMethods)&&p.careMethods.length)&&!String(p?.medicationsAdministered||"").trim())errors.push(label+"treatment / care documentation is required (Skip if unavailable).");
-    if(!String(p?.transportDisposition||"").trim())errors.push(label+"transport disposition is required (Skip if unavailable).");
-    const refusal=String(p?.careProvided||"").toLowerCase()==="no"||/^refused/i.test(String(p?.transportDisposition||""))||!!p?.minorRefusal;
-    if(refusal&&!p?.refusalRequired)errors.push(label+"check Refusal of Treatment and/or Transport.");
-    if(refusal&&!p?.signature&&!p?.signatureRefused)errors.push(label+"patient / representative refusal signature or Unable to Sign acknowledgment is required.");
-    const timeValid=v=>!String(v||"").trim()||/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(String(v).trim());
-    (Array.isArray(p?.vitals)?p.vitals:[]).forEach((v,j)=>{if(!timeValid(v?.time))errors.push(label+"vital-sign time "+(j+1)+" must use HH:MM (24-hour) format.");});
-    if(!timeValid(p?.transportTime))errors.push(label+"transport time must use HH:MM (24-hour) format.");
-  });
-  const casualtyBirths=all.flatMap(x=>Array.isArray(x.casualties)?x.casualties:[]);
-  if(casualtyBirths.some(x=>x&&x.dob&&!/^\d{2}\/\d{4}$/.test(String(x.dob).trim())))errors.push("Enter casualty birth month and year in MM/YYYY format.");
-  const invalidIncidentTypes=selectedIncidentTypes.filter(x=>!NERIS_INCIDENT_TYPES.some(o=>o.value===x));
-  if(invalidIncidentTypes.length)errors.push("Replace outdated incident-type selections with a current NERIS incident type.");
-  const locationUseValues=all.flatMap(x=>[x.rPrimaryUse,x.rSecondaryUse].filter(Boolean));
-  if(locationUseValues.some(x=>!NERIS_LOCATION_USES.some(o=>o.value===x)))errors.push("Replace outdated primary or secondary location-use selections with a current NERIS value.");
-  const locationTypeValues=all.map(x=>x.rLocationType).filter(Boolean);
-  if(locationTypeValues.some(x=>!NERIS_LOCATION_TYPES.some(o=>o.value===x)))errors.push("Select a current NERIS location type.");
-  const vacancyValues=all.map(x=>x.rVacancy).filter(Boolean);
-  if(vacancyValues.some(x=>!NERIS_VACANCY_TYPES.some(o=>o.value===x)))errors.push("Select a current NERIS vacancy reason.");
-  const nonfdRows=all.flatMap(x=>Array.isArray(x.nonfd_aid_records)?x.nonfd_aid_records:[]);
-  if(nonfdRows.some(x=>x&&!NERIS_NONFD_AID_TYPES.some(o=>o.value===x.type)))errors.push("Select a valid NERIS non-fire-department aid type for each entry.");
-  const hazardRows=all.flatMap(x=>Array.isArray(x.hazards)?x.hazards:[]);
-  if(hazardRows.some(x=>x&&x.type==="Electrical Hazard"&&!NERIS_ELECTRIC_HAZARD_TYPES.some(o=>o.value===x.electrical_type)))errors.push("Select the NERIS electrical / battery hazard type.");
-  if(hazardRows.some(x=>x&&x.type==="Power Generation"&&!NERIS_POWERGEN_TYPES.some(o=>o.value===x.powergen_type)))errors.push("Select the NERIS power-generation hazard type.");
-  const actionRows=all.flatMap(x=>Array.isArray(x.actions_taken)?x.actions_taken:[]);
-  if(actionRows.some(x=>!window.NERIS_ACTION_TACTICS.some(o=>o.value===x)))errors.push("Replace outdated action selections with a current NERIS action / tactic.");
-  if(all.some(x=>x.action_taken===true)&&actionRows.length===0)errors.push("Select at least one action taken, or choose No Action Taken.");
-  if(all.some(x=>x.no_action_taken===true&&!x.rNoActionReason))errors.push("Select a No Action Reason.");
-  // The live NERIS validation endpoint remains the final schema/business-rule gate.
-  const narrative=all.map(x=>x.rNarrative).find(v=>String(v||"").trim());
-  if(!narrative)warnings.push("Outcome narrative is highly desired by NERIS and should be completed when information is available.");
-  return {ok:errors.length===0,errors,warnings,incidentNumber,dispatchNumber};
+  const api=await validateNerisPayloadWithApi(merged);
+  return {ok:api.ok,errors:api.errors||[],warnings:[],details:api.details||null};
 }
 async function validateNerisPayloadWithApi(data){
   const payload=buildNerisPayload(data),session=(await db.auth.getSession()).data?.session;if(!session)throw new Error("Authentication required.");
@@ -3151,10 +3047,8 @@ async function validateAndFinishReport(kind){
     const existing=await db.from("incidents").select("reports").eq("cad",m.dataset.cad||"").maybeSingle();if(existing.error)throw new Error(existing.error.message);
     const reports=Array.isArray(existing.data?.reports)?existing.data.reports:[];
     const validation=await validateIncidentForNeris(kind,data,incidentId,m.dataset.cad||"");
-    if(!validation.ok){const invalidTime=validation.errors.filter(x=>/time .*must use HH:MM|vital-sign time .*must use HH:MM|time is earlier than|chronological|check the event date|valid date and 24-hour/i.test(x));if(invalidTime.length)return alert("Correct response dates/times before finishing:\n\n"+invalidTime.join("\n"));const acknowledged=await jfdAcknowledgeRequiredItems(validation.errors);if(!acknowledged)return;}
-    const nerisCheck=await validateNerisPayloadWithApi(data);
-    if(!nerisCheck.ok){const acknowledged=await jfdAcknowledgeRequiredItems(nerisCheck.errors);if(!acknowledged)return;return alert("NERIS itself rejected these fields. They remain hard submission blockers even after acknowledgment; correct the information and try again:\n\n"+nerisCheck.errors.join("\n"));}
-    data.validationAcknowledgements=[...(window.jfdLastAcknowledgedRequiredItems||[])];
+    if(!validation.ok)return alert("This report is not ready for NERIS Review. Complete only the information NERIS requires for this incident:\n\n"+(validation.errors||[]).join("\n"));
+    delete data.validationAcknowledgements;
     const editingId=String(m?.dataset.reportId||"").trim(),report={report_id:editingId||crypto.randomUUID(),report_type:kind==="fire"?"fire_neris_v2":"pcr_neris_v2",status:"ready_for_neris",data,updated_at:new Date().toISOString(),created_by:me?.id||null,completed_by:completedByName,completed_at:data.completedAt,validation};
     const existingIndex=editingId?reports.findIndex(x=>String(x?.report_id||"")===editingId):-1;
     if(editingId&&existingIndex<0)throw new Error("This saved report could not be found. No duplicate was created; reopen the report and try again.");
@@ -3179,8 +3073,13 @@ async function finishIncidentWorkflow(){
   const draftReports=reports.filter(rep=>rep?.report_type!=="cancelled_en_route"&&String(rep?.status||"draft")==="draft");
   if(["awaiting_neris","complete"].includes(String(d.status||""))&&!draftReports.length)return alert("This incident has already been finished.");
   if(!draftReports.length)return alert("There are no unfinished incident reports to finish.");
-  const finalReports=[];
-  for(const rep of reports){if(rep?.report_type==="cancelled_en_route"||String(rep?.status||"draft")!=="draft"){finalReports.push(rep);continue;}const kind=String(rep.report_type||"").startsWith("pcr_")?"pcr":"fire",data=rep.data||{},validation=await validateIncidentForNeris(kind,data,incidentId,cad);if(!validation.ok)throw new Error(reportTypeLabel(rep)+" is not ready:\n\n"+validation.errors.join("\n"));const nc=await validateNerisPayloadWithApi(data);if(!nc.ok)throw new Error(reportTypeLabel(rep)+" has NERIS validation errors:\n\n"+nc.errors.join("\n"));finalReports.push({...rep,status:"ready_for_neris",updated_at:new Date().toISOString(),finished_at:new Date().toISOString(),validation});}
+  const readiness=await validateIncidentForNeris("general",null,incidentId,cad);
+  if(!readiness.ok)throw new Error("This incident is not ready for NERIS Review. Complete only the information NERIS requires for this incident:\n\n"+(readiness.errors||[]).join("\n"));
+  const finishedAt=new Date().toISOString();
+  const finalReports=reports.map(rep=>{
+    if(rep?.report_type==="cancelled_en_route"||String(rep?.status||"draft")!=="draft")return rep;
+    return {...rep,status:"ready_for_neris",updated_at:finishedAt,finished_at:finishedAt,validation:readiness};
+  });
   const upd=await db.from("incidents").update({reports:finalReports,updated_at:new Date().toISOString()}).eq("cad",cad);if(upd.error)throw new Error(upd.error.message);
   const st=await db.from("incident_details").update({status:"awaiting_neris",completed_at:new Date().toISOString(),report_by:me?.id||null}).eq("incident_id",incidentId);if(st.error)throw new Error(st.error.message);
   let packageEmail={ok:false};
@@ -4173,17 +4072,14 @@ window.jfdFinishSandboxReport=async function(r){
  if(!ctx.cad||!ctx.incidentId)throw new Error("Attach this report to an incident before finishing it.");
  const saved=await window.jfdSaveSandboxDraft(r);
  const readiness=await validateIncidentForNeris("general",saved.data,ctx.incidentId,ctx.cad);
- const formErrors=child?.jfdSandboxValidateRecord?child.jfdSandboxValidateRecord():[];
- const required=[...new Set([...(formErrors||[]),...(readiness.errors||[])])];
- if(required.length){const accepted=await jfdAcknowledgeRequiredItems(required);if(!accepted)throw new Error("Returned to the incident report for corrections.");}
- const acknowledgements=[...(window.jfdLastAcknowledgedRequiredItems||[])];
+ if(!readiness.ok)throw new Error("This report is not ready for NERIS Review. Complete only the information NERIS requires for this incident:\n\n"+(readiness.errors||[]).join("\n"));
  const q=await db.from("incidents").select("reports").eq("cad",ctx.cad).maybeSingle();
  if(q.error)throw new Error(q.error.message);if(!q.data)throw new Error("Incident not found.");
  const reports=Array.isArray(q.data.reports)?q.data.reports:[];
  const at=reports.findIndex(x=>String(x?.report_id||"")===String(saved.report_id));
  if(at<0)throw new Error("The saved report could not be found; it was not marked finished.");
  const finishedAt=new Date().toISOString();
- reports[at]={...reports[at],status:"ready_for_neris",finished_at:finishedAt,validation:readiness,validationAcknowledgements:acknowledgements,data:{...reports[at].data,validationAcknowledgements:acknowledgements}};
+ reports[at]={...reports[at],status:"ready_for_neris",finished_at:finishedAt,validation:readiness,data:{...reports[at].data}};
  const u=await db.from("incidents").update({reports,updated_at:finishedAt}).eq("cad",ctx.cad).select("cad").maybeSingle();
  if(u.error)throw new Error(u.error.message);if(!u.data?.cad)throw new Error("The report could not be marked finished.");
  const check=await db.from("incidents").select("reports").eq("cad",ctx.cad).maybeSingle();
@@ -4197,7 +4093,7 @@ window.jfdFinishSandboxReport=async function(r){
  if(st)st.textContent="FINISHED · SAVED TO JFD RMS";
  if(typeof loadIncidents==="function")await loadIncidents();
  if((typeof profile!=="undefined"?profile?.app_role:window.profile?.app_role)==="admin"&&typeof renderNerisReviewQueue==="function")await renderNerisReviewQueue();
- alert(readiness.ok?"Incident report validated and moved to the NERIS review queue.":"Incident report moved to the NERIS review queue with acknowledged readiness items still requiring attention.");
+ alert("Incident report passed NERIS validation and moved to the NERIS review queue.");
  return true;
 };
 </script>
