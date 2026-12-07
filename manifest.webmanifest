@@ -1,1 +1,1 @@
-{"name":"Jasper Fire Department RMS","short_name":"JFD RMS","start_url":"/","scope":"/","display":"standalone","background_color":"#000000","theme_color":"#b5121b","icons":[{"src":"/icons/jfd-maltese-cross.svg?v=20261203-4","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}
+{"name":"Jasper Fire Department RMS","short_name":"JFD RMS","start_url":"/","scope":"/","display":"standalone","background_color":"#000000","theme_color":"#b5121b","icons":[{"src":"/icons/jfd-app-icon.jpg?v=20261203-5","sizes":"128x128","type":"image/jpeg","purpose":"any maskable"}]}
