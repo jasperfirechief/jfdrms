@@ -4165,7 +4165,41 @@ window.jfdCancelEnRoute=async function(payload){
  alert("Cancelled En Route report saved with its cancellation details. The incident report remains separate and is not marked finished.");
  return true;
 };
-window.jfdFinishSandboxReport=async function(r){const child=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow;const invalidTimes=child?.jfdSandboxInvalidTimes?child.jfdSandboxInvalidTimes():[];if(invalidTimes.length)throw new Error("Entered times must use 24-hour HH:MM format: "+invalidTimes.map(x=>x.id+" ("+x.value+")").join(", "));const errs=child?.jfdSandboxValidateRecord?child.jfdSandboxValidateRecord():[];if(errs.length){const invalidOrder=errs.filter(x=>/earlier than|chronological|check its date/i.test(x));if(invalidOrder.length)throw new Error("Correct response dates/times before finishing:\n\n"+invalidOrder.join("\n"));const accepted=await jfdAcknowledgeRequiredItems(errs);if(!accepted)throw new Error("Returned to the incident report for corrections.");}r.validationAcknowledgements=[...(window.jfdLastAcknowledgedRequiredItems||[])];const saved=await window.jfdSaveSandboxDraft(r),ctx=window.jfdSandboxIncidentContext();if(!ctx.cad)throw new Error("Attach this report to an incident before finishing it.");const q=await db.from("incidents").select("reports").eq("cad",ctx.cad).maybeSingle();if(q.error)throw new Error(q.error.message);const reports=Array.isArray(q.data?.reports)?q.data.reports:[],at=reports.findIndex(x=>String(x?.report_id||"")===String(saved.report_id));if(at<0)throw new Error("The saved report could not be found.");reports[at]={...reports[at],status:"ready_for_neris",finished_at:new Date().toISOString()};const u=await db.from("incidents").update({reports,updated_at:new Date().toISOString()}).eq("cad",ctx.cad);if(u.error)throw new Error(u.error.message);if(ctx.incidentId){const qd=await db.from("incident_details").select("status").eq("incident_id",ctx.incidentId).maybeSingle();if(!qd.error&&qd.data&&!["complete","awaiting_neris"].includes(String(qd.data.status||""))){const up=await db.from("incident_details").update({status:"awaiting_neris",report_by:(typeof me!=='undefined'?me?.id:window.me?.id)||null}).eq("incident_id",ctx.incidentId);if(up.error)throw new Error(up.error.message);}}const st=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow?.document.getElementById("state");if(st)st.textContent="FINISHED · SAVED TO JFD RMS";if(typeof loadIncidents==="function")await loadIncidents();if((typeof profile!=="undefined"?profile?.app_role:window.profile?.app_role)==="admin"&&typeof renderNerisReviewQueue==="function")await renderNerisReviewQueue();alert("Incident report saved and moved to the NERIS review queue.");return true;};
+window.jfdFinishSandboxReport=async function(r){
+ const child=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow;
+ const invalidTimes=child?.jfdSandboxInvalidTimes?child.jfdSandboxInvalidTimes():[];
+ if(invalidTimes.length)throw new Error("Entered times must use 24-hour HH:MM format: "+invalidTimes.map(x=>x.id+" ("+x.value+")").join(", "));
+ const ctx=window.jfdSandboxIncidentContext();
+ if(!ctx.cad||!ctx.incidentId)throw new Error("Attach this report to an incident before finishing it.");
+ const saved=await window.jfdSaveSandboxDraft(r);
+ const readiness=await validateIncidentForNeris("general",saved.data,ctx.incidentId,ctx.cad);
+ const formErrors=child?.jfdSandboxValidateRecord?child.jfdSandboxValidateRecord():[];
+ const required=[...new Set([...(formErrors||[]),...(readiness.errors||[])])];
+ if(required.length){const accepted=await jfdAcknowledgeRequiredItems(required);if(!accepted)throw new Error("Returned to the incident report for corrections.");}
+ const acknowledgements=[...(window.jfdLastAcknowledgedRequiredItems||[])];
+ const q=await db.from("incidents").select("reports").eq("cad",ctx.cad).maybeSingle();
+ if(q.error)throw new Error(q.error.message);if(!q.data)throw new Error("Incident not found.");
+ const reports=Array.isArray(q.data.reports)?q.data.reports:[];
+ const at=reports.findIndex(x=>String(x?.report_id||"")===String(saved.report_id));
+ if(at<0)throw new Error("The saved report could not be found; it was not marked finished.");
+ const finishedAt=new Date().toISOString();
+ reports[at]={...reports[at],status:"ready_for_neris",finished_at:finishedAt,validation:readiness,validationAcknowledgements:acknowledgements,data:{...reports[at].data,validationAcknowledgements:acknowledgements}};
+ const u=await db.from("incidents").update({reports,updated_at:finishedAt}).eq("cad",ctx.cad).select("cad").maybeSingle();
+ if(u.error)throw new Error(u.error.message);if(!u.data?.cad)throw new Error("The report could not be marked finished.");
+ const check=await db.from("incidents").select("reports").eq("cad",ctx.cad).maybeSingle();
+ if(check.error)throw new Error("Finished status could not be verified: "+check.error.message);
+ const persisted=(Array.isArray(check.data?.reports)?check.data.reports:[]).find(x=>String(x?.report_id||"")===String(saved.report_id));
+ if(!persisted||persisted.status!=="ready_for_neris"||!persisted.validation)throw new Error("The report finish could not be verified. Reopen the report and check its status.");
+ const qd=await db.from("incident_details").select("status").eq("incident_id",ctx.incidentId).maybeSingle();
+ if(qd.error)throw new Error(qd.error.message);
+ if(qd.data&&!["complete","awaiting_neris"].includes(String(qd.data.status||""))){const up=await db.from("incident_details").update({status:"awaiting_neris",report_by:(typeof me!=="undefined"?me?.id:window.me?.id)||null}).eq("incident_id",ctx.incidentId);if(up.error)throw new Error(up.error.message);}
+ const st=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow?.document.getElementById("state");
+ if(st)st.textContent="FINISHED · SAVED TO JFD RMS";
+ if(typeof loadIncidents==="function")await loadIncidents();
+ if((typeof profile!=="undefined"?profile?.app_role:window.profile?.app_role)==="admin"&&typeof renderNerisReviewQueue==="function")await renderNerisReviewQueue();
+ alert(readiness.ok?"Incident report validated and moved to the NERIS review queue.":"Incident report moved to the NERIS review queue with acknowledged readiness items still requiring attention.");
+ return true;
+};
 </script>
 <script src="/js/shift-swaps.js?v=20261121-2"></script>
 
