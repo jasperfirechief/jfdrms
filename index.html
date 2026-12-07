@@ -3583,6 +3583,7 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
     jfdUpdateConditionalReportSections();jfdSearchableSelects();
   }
   window.jfdRenderActionControls=function(){
+    if(typeof window.jfdRenderActionControls==="function" && window.jfdRenderActionControls!==jfdRenderActionControls){window.jfdRenderActionControls();return;}
     const box=$("jfdActionControls");if(!box)return;
     const existing=[...document.querySelectorAll("input[name='rActionsTaken']:checked")].map(x=>x.value);
     window.jfdSelectedNerisActions=[...new Set([...(window.jfdSelectedNerisActions||[]),...existing])];
