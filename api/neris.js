@@ -19,6 +19,35 @@ async function requireNerisRole(req, allowed = ["admin"]) {
   return { user, role: profile.app_role, headers };
 }
 
+function safeNerisAuthDiagnostic(data, rawText, response, endpoint) {
+  const allowed = ["error", "error_description", "message", "detail", "code", "request_id", "requestId", "trace_id", "traceId"];
+  const source = data && typeof data === "object" ? data : {};
+  const details = {};
+  for (const key of allowed) {
+    const value = source[key];
+    if (typeof value === "string" || typeof value === "number") {
+      let safe = String(value);
+      for (const secret of [CLIENT_ID, CLIENT_SECRET]) {
+        if (secret && safe.includes(secret)) safe = safe.split(secret).join("[redacted]");
+      }
+      safe = safe.replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+        .replace(/Basic\s+[^\s,;]+/gi, "Basic [redacted]")
+        .slice(0, 500);
+      details[key] = safe;
+    }
+  }
+  const diagnostic = {
+    event: "NERIS OAuth diagnostic",
+    status: response.status,
+    status_text: response.statusText || "",
+    endpoint: endpoint,
+    content_type: response.headers.get("content-type") || "",
+    response_fields: details,
+    response_body_length: typeof rawText === "string" ? rawText.length : 0
+  };
+  return diagnostic;
+}
+
 async function getToken() {
   if (!BASE_URL) throw new Error("NERIS API URL is not configured in Vercel.");
   if (!CLIENT_ID || !CLIENT_SECRET) throw new Error("NERIS integration credentials are not configured in Vercel.");
@@ -34,7 +63,13 @@ async function getToken() {
   });
   const text = await r.text();
   let data; try { data = JSON.parse(text); } catch { data = { raw: text }; }
-  if (!r.ok) throw new Error("NERIS authentication failed (" + r.status + ").");
+  if (!r.ok) {
+    const endpoint = (() => { try { const u = new URL(BASE_URL + "/token"); return u.origin + u.pathname; } catch { return "[invalid NERIS URL]"; } })();
+    const diagnostic = safeNerisAuthDiagnostic(data, text, r, endpoint);
+    console.error("NERIS OAuth diagnostic", diagnostic);
+    const reason = diagnostic.response_fields.error_description || diagnostic.response_fields.message || diagnostic.response_fields.error || diagnostic.response_fields.code;
+    throw new Error("NERIS authentication failed (" + r.status + ")" + (reason ? ": " + reason : "."));
+  }
   if (!data.access_token) throw new Error("NERIS authentication did not return an access token.");
   return { token: data.access_token, token_type: data.token_type || "Bearer", expires_in: data.expires_in || null };
 }
