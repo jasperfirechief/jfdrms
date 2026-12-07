@@ -894,56 +894,39 @@ let page,y,pageNo=0;
 }
 
 async function makeArchivePdf(kind,data){
- const pdf=await PDFDocument.create(),reg=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
- const W=612,H=792,m=42,usable=W-2*m;let page,y;const F={reg,bold};const newPage=()=>{page=pdf.addPage([W,H]);y=H-m};const wrap=(s,size=9,lh=13,b=false)=>{const font=b?F.bold:F.reg;let line="";for(const word of String(s??"").split(/\s+/)){const n=line?line+" "+word:word;if(font.widthOfTextAtSize(n,size)>usable&&line){safeDrawText(page,line,{x:m,y,font,size});y-=lh;line=word}else line=n}if(line){safeDrawText(page,line,{x:m,y,font,size});y-=lh}};const top=title=>{newPage();safeDrawText(page,"JASPER FIRE DEPARTMENT",{x:m,y,font:F.bold,size:16,color:rgb(.12,.16,.22)});y-=20;safeDrawText(page,title,{x:m,y,font:F.bold,size:11,color:rgb(.65,.02,.02)});y-=24};const section=title=>{if(y<80)newPage();safeDrawText(page,title,{x:m,y,font:F.bold,size:11});y-=17};const kv=(k,v)=>{if(y<55)newPage();safeDrawText(page,k+":",{x:m,y,font:F.bold,size:8});wrap(v||"—",8,10);};
- top(kind==="staffing"?"DAILY STAFFING REPORT":kind==="check"?"APPARATUS CHECK REPORT":kind==="inspection"?"FIRE INSPECTION REPORT":kind==="training"?"TRAINING REPORT":"INCIDENT REPORT");
- const x=data||{};
- if(kind==="check"){
-  const catalog=new Map((x.checklist_items||[]).map(item=>[String(item.item_id),item]));
-  const raw=x.checklist||{};
-  const entries=Array.isArray(raw)?raw:Object.entries(raw).filter(([key])=>/^\d+$/.test(key)).map(([item_id,status])=>({item_id,status,notes:raw[item_id+"_notes"]||""}));
-  const details=entries.map(entry=>{const item=catalog.get(String(entry.item_id||entry.id||""))||{};return {...entry,item_text:entry.item_text||entry.label||item.item_text||"Checklist item",category:entry.category||item.category||"",status:String(entry.status||entry.value||"").toLowerCase(),notes:entry.notes||raw[String(entry.item_id||entry.id||"")+"_notes"]||""};});
-  const attention=details.filter(item=>(item.status.includes("attention")||item.status.includes("issue"))&&!item.status.includes("resolved")&&!item.status.includes("fixed"));
-  const resolved=details.filter(item=>item.status.includes("resolved")||item.status.includes("fixed"));
-  kv("Apparatus",x.apparatus_name||"Apparatus");kv("Performed By",x.inspector_name||"Name not recorded");
-  kv("Check date",date(x.check_date));kv("Check time",time(x.check_time));
-  kv("Result",attention.length?"Items need attention":resolved.length?"Issues found and resolved":"All items checked OK");
-  const issueText=list=>list.map(item=>[item.category,item.item_text].filter(Boolean).join(" — ")+(item.notes?" · Notes: "+item.notes:"")).join("; ");
-  if(attention.length){section("ITEMS NEEDING ATTENTION");wrap(issueText(attention),8,11);}
-  if(resolved.length){section("ISSUES FOUND AND RESOLVED");wrap(issueText(resolved),8,11);}
-  if(!attention.length&&!resolved.length&&Number(x.problem_count||0)>0)kv("Details","Flagged checklist items could not be resolved to their checklist descriptions.");
-  if(x.notes)kv("Additional notes",x.notes);
-  safeDrawText(page,"JFD RMS • Apparatus Check Report",{x:m,y:30,font:F.reg,size:7,color:rgb(.4,.4,.4)});
-  return pdf.save({objectsPerTick:Infinity});
- }
+ const pdf=await PDFDocument.create(),reg=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold),logo=await embedJfdLogoSafely(pdf),dims=logo.scaleToFit(68,48);
+ const W=612,H=792,m=42,usable=W-2*m,bottom=52,N=rgb(.08,.14,.22),R=rgb(.62,.04,.04),S=rgb(.34,.39,.45),L=rgb(.94,.96,.98),M=rgb(.78,.82,.87),WHITE=rgb(1,1,1);
+ let page,y,pageNo=0;const title=({staffing:"DAILY STAFFING REPORT",check:"APPARATUS CHECK REPORT",inspection:"FIRE INSPECTION REPORT",training:"TRAINING REPORT",hydrant:"HYDRANT REPORT",preplan:"PREPLAN REPORT"})[kind]||"ADMINISTRATIVE REPORT";
+ const clean=v=>String(v??"").replace(/\s+/g," ").trim();
+ const show=v=>{if(v===null||v===undefined||clean(v)==="")return "—";if(typeof v==="boolean")return v?"Yes":"No";if(Array.isArray(v))return v.map(show).filter(z=>z!=="—").join(", ")||"—";if(typeof v==="object")return Object.entries(v).filter(([,z])=>z!=null&&clean(z)!=="").map(([k,z])=>k.replace(/[_-]/g," ")+": "+show(z)).join(" • ")||"—";return clean(v);};
+ const lines=(v,font,size,max)=>{let out=[],line="";for(const word of String(v??"—").split(/\s+/)){const test=line?line+" "+word:word;if(line&&font.widthOfTextAtSize(test,size)>max){out.push(line);line=word;}else line=test;}if(line)out.push(line);return out.length?out:["—"];};
+ const footer=()=>{page.drawLine({start:{x:m,y:35},end:{x:W-m,y:35},thickness:.6,color:M});safeDrawText(page,"JFD RMS • Jasper Fire Department",{x:m,y:22,font:reg,size:7,color:S});safeDrawText(page,"Page "+pageNo,{x:W-m-42,y:22,font:reg,size:7,color:S});};
+ const fresh=()=>{page=pdf.addPage([W,H]);pageNo++;page.drawImage(logo,{x:m,y:H-60+(48-dims.height)/2,width:dims.width,height:dims.height});safeDrawText(page,"JASPER FIRE DEPARTMENT",{x:m+82,y:H-27,font:bold,size:15,color:N});safeDrawText(page,"10 18th Street East · Jasper, Alabama 35501 · 205-221-8509",{x:m+82,y:H-41,font:reg,size:7.5,color:S});safeDrawText(page,title,{x:m+82,y:H-56,font:bold,size:10,color:R});page.drawLine({start:{x:m,y:H-70},end:{x:W-m,y:H-70},thickness:1,color:M});y=H-91;};
+ const ensure=h=>{if(y-h<bottom){footer();fresh();}};
+ const section=t=>{ensure(30);page.drawRectangle({x:m,y:y-20,width:usable,height:22,color:L,borderWidth:.5,borderColor:M});safeDrawText(page,String(t).toUpperCase(),{x:m+8,y:y-14,font:bold,size:8.2,color:N});y-=29;};
+ const field=(k,v)=>{const ls=lines(show(v),reg,8.2,usable-150),h=Math.max(21,ls.length*11+7);ensure(h+2);safeDrawText(page,k,{x:m+7,y:y-12,font:bold,size:7.4,color:S});ls.forEach((z,i)=>safeDrawText(page,z,{x:m+148,y:y-12-i*11,font:reg,size:8.2,color:N}));page.drawLine({start:{x:m,y:y-h},end:{x:m+usable,y:y-h},thickness:.35,color:M});y-=h;};
+ const two=(a,b)=>{const gap=12,col=(usable-gap)/2,lw=86,arr=[{x:m,k:a[0],v:a[1]},{x:m+col+gap,k:b[0],v:b[1]}].map(q=>({...q,ls:lines(show(q.v),reg,7.8,col-lw-12)}));const h=Math.max(21,...arr.map(q=>q.ls.length*10+7));ensure(h+3);arr.forEach(q=>{page.drawRectangle({x:q.x,y:y-h,width:col,height:h,borderWidth:.35,borderColor:M});safeDrawText(page,q.k,{x:q.x+6,y:y-12,font:bold,size:6.9,color:S});q.ls.forEach((z,i)=>safeDrawText(page,z,{x:q.x+lw,y:y-12-i*10,font:reg,size:7.8,color:N}));});y-=h+3;};
+ const x=data||{};fresh();
  if(kind==="training"){
-  kv("Training date",date(x.training_date));
-  kv("Record type",x.record_type==="daily"?"Scheduled Daily Training":"Additional Training Event");
-  kv("Shift",x.shift?x.shift+" Shift":"");
-  kv("Subject",x.subject);
-  kv("Lesson / Course",x.lesson||"");
-  kv("Category",x.category||"");
-  kv("Time",time(x.start_time)+" - "+time(x.end_time));
-  const clockMinutes=value=>{const match=String(value||"").match(/^(\d{1,2}):(\d{2})/);return match?Number(match[1])*60+Number(match[2]):NaN;};
-  const startMinutes=clockMinutes(x.start_time),endMinutes=clockMinutes(x.end_time);
-  kv("Hours",Number.isFinite(startMinutes)&&Number.isFinite(endMinutes)?Math.max(0,(endMinutes-startMinutes)/60).toFixed(2):"0.00");
-  kv("Location",x.location||"");
-  kv("Instructor",x.instructor||"");
-  kv("Training description",x.description||"");
-  kv("Additional notes",x.notes||"");
-  kv("Status",x.signed_at?"Completed / signed":"Draft");
-  kv("Officer sign-off",x.signed_by_name||"");
-  kv("Signed at",x.signed_at?date(x.signed_at)+" "+time(x.signed_at):"");
-  section("PERSONNEL ATTENDANCE");
-  const attendees=Array.isArray(x.training_attendees)?x.training_attendees:[];
-  if(attendees.length){for(const a of attendees){const name=a.personnel_name||[a.personnel?.first_name,a.personnel?.last_name].filter(Boolean).join(" ")||"Personnel";kv(name,(a.shift_at_training?a.shift_at_training+" Shift · ":"")+Number(a.hours||0).toFixed(2)+" training hours");}}
-  else kv("Attendance","No personnel recorded.");
-  safeDrawText(page,"JFD RMS • Training Report",{x:m,y:30,font:F.reg,size:7,color:rgb(.4,.4,.4)});
-  return pdf.save({objectsPerTick:Infinity});
+  section("Training information");two(["Training date",date(x.training_date)],["Record type",x.record_type==="daily"?"Scheduled Daily Training":"Additional Training Event"]);two(["Shift",x.shift?x.shift+" Shift":"—"],["Category",x.category]);field("Subject",x.subject);field("Lesson / Course",x.lesson);two(["Start time",time(x.start_time)],["End time",time(x.end_time)]);
+  const mins=v=>{const q=String(v||"").match(/^(\d{1,2}):(\d{2})/);return q?+q[1]*60+(+q[2]):NaN;},st=mins(x.start_time),en=mins(x.end_time);
+  two(["Total hours",Number.isFinite(st)&&Number.isFinite(en)?Math.max(0,(en-st)/60).toFixed(2):"0.00"],["Location",x.location]);field("Instructor",x.instructor);field("Training description",x.description);if(x.notes){section("Additional notes");field("Notes",x.notes);}
+  section("Completion and officer sign-off");two(["Status",x.signed_at?"Completed / signed":"Draft"],["Officer sign-off",x.signed_by_name]);field("Signed at",x.signed_at?date(x.signed_at)+" "+time(x.signed_at):"—");
+  section("Personnel attendance");const attendees=Array.isArray(x.training_attendees)?x.training_attendees:[];
+  if(!attendees.length)field("Attendance","No personnel recorded.");
+  else{const widths=[usable*.55,usable*.2,usable*.25],xs=[m,m+usable*.55,m+usable*.75],head=23;ensure(head+2);page.drawRectangle({x:m,y:y-head,width:usable,height:head,color:N});["Personnel","Shift","Training hours"].forEach((z,i)=>safeDrawText(page,z,{x:xs[i]+7,y:y-15,font:bold,size:7.5,color:WHITE}));y-=head;
+   attendees.forEach(q=>{const nm=q.personnel_name||[q.personnel?.first_name,q.personnel?.last_name].filter(Boolean).join(" ")||"Personnel",vals=[nm,q.shift_at_training||"—",Number(q.hours||0).toFixed(2)],ls=vals.map((v,i)=>lines(v,reg,8,widths[i]-14)),h=Math.max(24,Math.max(...ls.map(z=>z.length))*10+9);ensure(h+2);page.drawRectangle({x:m,y:y-h,width:usable,height:h,borderWidth:.4,borderColor:M});ls.forEach((z,i)=>z.forEach((line,j)=>safeDrawText(page,line,{x:xs[i]+7,y:y-14-j*10,font:reg,size:8,color:N})));y-=h;});
+  }
+ }else if(kind==="check"){
+  section("Apparatus check information");two(["Apparatus",x.apparatus_name||"Apparatus"],["Performed by",x.inspector_name||"Name not recorded"]);two(["Check date",date(x.check_date)],["Check time",time(x.check_time)]);
+  const catalog=new Map((x.checklist_items||[]).map(q=>[String(q.item_id),q])),raw=x.checklist||{},entries=Array.isArray(raw)?raw:Object.entries(raw).filter(([k])=>/^\d+$/.test(k)).map(([item_id,status])=>({item_id,status,notes:raw[item_id+"_notes"]||""})),details=entries.map(q=>{const z=catalog.get(String(q.item_id||q.id||""))||{};return {...q,item_text:q.item_text||q.label||z.item_text||"Checklist item",category:q.category||z.category||"",status:String(q.status||q.value||"").toLowerCase(),notes:q.notes||raw[String(q.item_id||q.id||"")+"_notes"]||""};}),attention=details.filter(q=>(q.status.includes("attention")||q.status.includes("issue"))&&!q.status.includes("resolved")&&!q.status.includes("fixed")),resolved=details.filter(q=>q.status.includes("resolved")||q.status.includes("fixed"));
+  field("Result",attention.length?"Items need attention":resolved.length?"Issues found and resolved":"All items checked OK");if(attention.length){section("Items needing attention");attention.forEach(q=>field(q.category?q.category+" — "+q.item_text:q.item_text,q.notes||q.status));}if(resolved.length){section("Issues found and resolved");resolved.forEach(q=>field(q.category?q.category+" — "+q.item_text:q.item_text,q.notes||q.status));}if(x.notes)field("Additional notes",x.notes);
+ }else{
+  section("Report information");for(const [k,v] of Object.entries(x)){if(v==null||v==="")continue;if(["training_attendees","checklist_items","checklist"].includes(k))continue;if(Array.isArray(v)||typeof v==="object"){section(k.replace(/[_-]/g," "));field("Details",JSON.stringify(v,null,2));}else field(k.replace(/[_-]/g," "),v);}
+  if(kind==="staffing"&&Array.isArray(x.assignments)){section("Personnel assignments");x.assignments.forEach((q,i)=>field(q.personnel_name||"Assignment "+(i+1),[q.station,q.apparatus_name,q.shift].filter(Boolean).join(" · ")));}
+  if(kind==="hydrant"&&Array.isArray(x.hydrants)){section("Hydrant details");x.hydrants.forEach((q,i)=>field(q.hydrant_number||"Hydrant "+(i+1),JSON.stringify(q)));}
  }
- for(const [k,v] of Object.entries(x)){if(v===null||v===undefined||v==="")continue;if(Array.isArray(v)||typeof v==="object"){section(k.replace(/[_-]/g," ").toUpperCase());wrap(JSON.stringify(v,null,2),7,9)}else kv(k.replace(/[_-]/g," "),v)}
- if(kind==="incident"&&x.reports){for(const r of x.reports||[]){section(r.report_type||"Report");for(const [k,v] of Object.entries(r.data||{})){if(v===null||v===undefined||v==="")continue;if(Array.isArray(v)||typeof v==="object")wrap(k+": "+JSON.stringify(v),7,9);else kv(k,v)}}}
- safeDrawText(page,"JFD RMS • Administrative Report Archive",{x:m,y:30,font:F.reg,size:7,color:rgb(.4,.4,.4)});return pdf.save({objectsPerTick:Infinity});
+ footer();return pdf.save({objectsPerTick:Infinity});
 }
 function crc32(buf){let table=crc32.table;if(!table){table=crc32.table=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);table[n]=c>>>0;}}let crc=0xffffffff;for(const b of buf)crc=table[(crc^b)&255]^(crc>>>8);return(crc^0xffffffff)>>>0;}
 function zipStore(entries){const locals=[],central=[];let offset=0;for(const entry of entries){const name=Buffer.from(String(entry.name),"utf8"),data=Buffer.from(entry.data),crc=crc32(data),lh=Buffer.alloc(30);lh.writeUInt32LE(0x04034b50,0);lh.writeUInt16LE(20,4);lh.writeUInt16LE(0x800,6);lh.writeUInt32LE(crc,14);lh.writeUInt32LE(data.length,18);lh.writeUInt32LE(data.length,22);lh.writeUInt16LE(name.length,26);locals.push(lh,name,data);const ch=Buffer.alloc(46);ch.writeUInt32LE(0x02014b50,0);ch.writeUInt16LE(20,4);ch.writeUInt16LE(20,6);ch.writeUInt16LE(0x800,8);ch.writeUInt32LE(crc,16);ch.writeUInt32LE(data.length,20);ch.writeUInt32LE(data.length,24);ch.writeUInt16LE(name.length,28);ch.writeUInt32LE(offset,42);central.push(ch,name);offset+=lh.length+name.length+data.length;}const body=Buffer.concat(locals),cd=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(entries.length,8);end.writeUInt16LE(entries.length,10);end.writeUInt32LE(cd.length,12);end.writeUInt32LE(body.length,16);return Buffer.concat([body,cd,end]);}
