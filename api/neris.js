@@ -259,28 +259,29 @@ export default async function handler(req, res) {
     const auth = await getToken();
     const token = auth.token;
 
-    const validation = await fetch(BASE_URL + "/incident/" + encodeURIComponent(payload.base.department_neris_id) + "/validate", {
-      method: "POST",
-      headers: {
-        "Authorization": "Bearer " + token,
-        "Content-Type": "application/json",
-        "User-Agent": "JasperFireDepartmentRMS/1.0"
-      },
-      body: JSON.stringify(payload)
-    });
-    const validationText = await validation.text();
-    let validationData; try { validationData = JSON.parse(validationText); } catch { validationData = { raw: validationText }; }
-
-    if (!validation.ok) {
-      return res.status(422).json({
-        ok:false,
-        error:"NERIS validation rejected the report.",
-        status:validation.status,
-        details:validationData
-      });
-    }
-
+    // Keep the explicit validate action available for diagnostics, but never
+    // use it as a gate for a real submission. The submit action goes directly
+    // to NERIS so its submission endpoint provides the authoritative response.
     if (body.action === "validate") {
+      const validation = await fetch(BASE_URL + "/incident/" + encodeURIComponent(payload.base.department_neris_id) + "/validate", {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + token,
+          "Content-Type": "application/json",
+          "User-Agent": "JasperFireDepartmentRMS/1.0"
+        },
+        body: JSON.stringify(payload)
+      });
+      const validationText = await validation.text();
+      let validationData; try { validationData = JSON.parse(validationText); } catch { validationData = { raw: validationText }; }
+      if (!validation.ok) {
+        return res.status(422).json({
+          ok:false,
+          error:"NERIS validation rejected the report.",
+          status:validation.status,
+          details:validationData
+        });
+      }
       return res.status(200).json({ok:true,validated:true,details:validationData});
     }
 
