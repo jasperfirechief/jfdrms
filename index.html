@@ -3006,7 +3006,11 @@ async function submitReportToNeris(data,incidentId,explicitAdminReview=false,rep
   if(!session)return {ok:false,error:"Authentication required."};
   const check=await fetch("/api/neris",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({action:"submit",payload,incident_id:incidentId,cad,report_id:reportId})});
   let body={};try{body=await check.json();}catch{}
-  if(!check.ok||body.ok===false)return {ok:false,error:body.error||"NERIS submission failed",details:body.details||body.response||null};
+  if(!check.ok||body.ok===false){
+    const details=body.details||body.response||null;
+    const detailText=details?"\n\nNERIS response:\n"+JSON.stringify(details,null,2):"";
+    return {ok:false,error:(body.error||"NERIS submission failed")+detailText,details};
+  }
   const ins=await db.rpc("record_neris_submission",{p_incident_id:Number(incidentId),p_cad:String(cad),p_report_id:String(reportId),p_neris:{...body,neris_incident_id:body.neris_incident_id||body.id||null},p_payload:{payload,report_id:String(reportId)}});
   if(ins.error)return {ok:false,error:"NERIS accepted the incident, but RMS could not record the submission: "+ins.error.message,neris:body};
   return {ok:true,neris:body};
