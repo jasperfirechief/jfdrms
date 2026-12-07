@@ -11,7 +11,7 @@ const roots=[...new Set(OPTIONS.map(x=>x.value.split("||")[0]))].sort((a,b)=>hum
 const hasPrefix=(prefix)=>OPTIONS.some(x=>x.value.startsWith(prefix+"||"));
 const children=(prefix)=>[...new Set(OPTIONS.filter(x=>x.value.startsWith(prefix+"||")).map(x=>x.value.slice(prefix.length+2).split("||")[0]))].sort((a,b)=>human(a).localeCompare(human(b)));
 const isExact=value=>byValue.has(value);
-const medicalListed=()=>[String($("rPrimaryIncidentType")?.value||""),...[...document.querySelectorAll("[id^='rIncidentType_']")].map(x=>String(x.value||""))].some(x=>x.startsWith("MEDICAL|")||x==="MEDICAL")||document.querySelectorAll("[data-patient-card]").length>0;
+const medicalListed=()=>[String($("rPrimaryIncidentType")?.value||""),String($("type")?.value||""),...[...document.querySelectorAll("[id^='rIncidentType_']")].map(x=>String(x.value||""))].some(x=>x.startsWith("MEDICAL|")||x==="MEDICAL")||document.querySelectorAll("[data-patient-card]").length>0||(typeof patients!=="undefined"&&patients.length>0);
 const bls="EMERGENCY_MEDICAL_CARE||PROVIDE_BASIC_LIFE_SUPPORT";
 window.jfdActionRows=[];
 window.jfdLegacyActionsPending=[];
