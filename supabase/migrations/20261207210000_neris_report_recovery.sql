@@ -206,20 +206,28 @@ where exists (
 );
 
 -- Backfill response-unit timestamps from the report's saved apparatus snapshot.
--- Only fill NULL columns, match by the saved apparatus_id, and interpret local RMS
--- timestamps as UTC exactly as the existing JFD response-time normalizer does.
+-- Only fill NULL columns and match by the saved apparatus_id. The existing RMS
+-- normalizer treats these date/time strings as UTC, so retain that interpretation.
 update public.incident_units iu
 set enroute_time = coalesce(iu.enroute_time,
-      case when a.value->'times'->>'enroute' ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}'
+      case when length(a.value->'times'->>'enroute') >= 16
+                 and substring(a.value->'times'->>'enroute', 5, 1) = '-'
+                 and substring(a.value->'times'->>'enroute', 11, 1) = 'T'
            then (a.value->'times'->>'enroute')::timestamp at time zone 'UTC' end),
     on_scene_time = coalesce(iu.on_scene_time,
-      case when a.value->'times'->>'on_scene' ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}'
+      case when length(a.value->'times'->>'on_scene') >= 16
+                 and substring(a.value->'times'->>'on_scene', 5, 1) = '-'
+                 and substring(a.value->'times'->>'on_scene', 11, 1) = 'T'
            then (a.value->'times'->>'on_scene')::timestamp at time zone 'UTC' end),
     in_service_time = coalesce(iu.in_service_time,
-      case when a.value->'times'->>'in_service' ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}'
+      case when length(a.value->'times'->>'in_service') >= 16
+                 and substring(a.value->'times'->>'in_service', 5, 1) = '-'
+                 and substring(a.value->'times'->>'in_service', 11, 1) = 'T'
            then (a.value->'times'->>'in_service')::timestamp at time zone 'UTC' end),
     cancelled_time = coalesce(iu.cancelled_time,
-      case when a.value->'times'->>'cancelled' ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}'
+      case when length(a.value->'times'->>'cancelled') >= 16
+                 and substring(a.value->'times'->>'cancelled', 5, 1) = '-'
+                 and substring(a.value->'times'->>'cancelled', 11, 1) = 'T'
            then (a.value->'times'->>'cancelled')::timestamp at time zone 'UTC' end)
 from public.incident_details d
 join public.incidents i on i.cad = d.cad
@@ -228,17 +236,6 @@ cross join lateral pg_catalog.jsonb_array_elements(
   coalesce(r.value->'data'->'responding_apparatus', '[]'::jsonb)
 ) a(value)
 where iu.incident_id = d.incident_id
-  and a.value->>'apparatus_id' ~ '^\\d+
-where d.status = 'draft'
-  and exists (
-    select 1
-    from public.incidents i,
-         lateral pg_catalog.jsonb_array_elements(coalesce(i.reports, '[]'::jsonb)) r(value)
-    where i.cad = d.cad
-      and r.value->>'status' = 'ready_for_neris'
-      and r.value->>'report_type' <> 'cancelled_en_route'
-  );
-
   and iu.apparatus_id = (a.value->>'apparatus_id')::bigint;
 
 update public.incident_details d
