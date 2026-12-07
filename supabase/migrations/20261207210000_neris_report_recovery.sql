@@ -1,0 +1,218 @@
+-- Restore retryability for finished JFDRMS reports that were never accepted by NERIS.
+alter table public.neris_submissions
+  add column if not exists report_id text;
+
+create unique index if not exists neris_submissions_one_accepted_per_report
+  on public.neris_submissions (incident_id, report_id)
+  where report_id is not null and status = 'submitted';
+
+create or replace function public.neris_report_already_submitted(
+  p_incident_id bigint,
+  p_report_id text
+) returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_role text;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required';
+  end if;
+  select u.app_role into v_role
+  from public.users u
+  where u.user_id = auth.uid() and u.active = true;
+  if coalesce(v_role, '') not in ('admin', 'clerk') then
+    raise exception 'Administrator or Clerk access required';
+  end if;
+  if p_incident_id is null or nullif(pg_catalog.btrim(p_report_id), '') is null then
+    raise exception 'Incident and report identifiers are required';
+  end if;
+  return exists (
+    select 1
+    from public.neris_submissions n
+    where n.incident_id = p_incident_id
+      and n.report_id = pg_catalog.btrim(p_report_id)
+      and n.status in ('submitted', 'accepted', 'success')
+  );
+end;
+$function$;
+
+create or replace function public.record_neris_submission(
+  p_incident_id bigint,
+  p_cad text,
+  p_report_id text,
+  p_neris jsonb,
+  p_payload jsonb
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_role text;
+  v_reports jsonb;
+  v_match_count integer;
+  v_status text;
+  v_finished_at text;
+  v_report_type text;
+  v_detail_count integer;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select u.app_role into v_role
+  from public.users u
+  where u.user_id = auth.uid() and u.active = true;
+  if coalesce(v_role, '') not in ('admin', 'clerk') then
+    raise exception 'Administrator or Clerk access required';
+  end if;
+
+  if p_incident_id is null
+     or nullif(pg_catalog.btrim(p_cad), '') is null
+     or nullif(pg_catalog.btrim(p_report_id), '') is null then
+    raise exception 'Incident and report identifiers are required';
+  end if;
+
+  perform 1
+  from public.incident_details d
+  where d.incident_id = p_incident_id
+    and d.cad = pg_catalog.btrim(p_cad)
+  for update;
+  get diagnostics v_detail_count = row_count;
+  if v_detail_count <> 1 then
+    raise exception 'Incident detail record not found or identifier is ambiguous';
+  end if;
+
+  select i.reports into v_reports
+  from public.incidents i
+  where i.cad = pg_catalog.btrim(p_cad)
+  for update;
+  if not found then
+    raise exception 'Incident not found';
+  end if;
+
+  select count(*), max(x.value->>'status'),
+         max(x.value->>'finished_at'), max(x.value->>'report_type')
+    into v_match_count, v_status, v_finished_at, v_report_type
+  from pg_catalog.jsonb_array_elements(coalesce(v_reports, '[]'::jsonb)) as x(value)
+  where x.value->>'report_id' = p_report_id;
+
+  if v_match_count <> 1 then
+    raise exception 'Saved report not found or report identifier is ambiguous';
+  end if;
+
+  if v_report_type = 'cancelled_en_route' then
+    raise exception 'Cancelled en-route records are not submitted to NERIS';
+  end if;
+  if not (
+    v_status = 'ready_for_neris'
+    or v_status in ('complete', 'completed')
+    or (v_status = 'draft' and nullif(v_finished_at, '') is not null)
+  ) then
+    raise exception 'Only finished, unsubmitted reports can be submitted to NERIS';
+  end if;
+
+  if exists (
+    select 1 from public.neris_submissions n
+    where n.incident_id = p_incident_id
+      and n.report_id = p_report_id
+      and n.status in ('submitted', 'accepted', 'success')
+  ) then
+    raise exception 'NERIS already has an accepted submission for this report';
+  end if;
+
+  select pg_catalog.jsonb_agg(
+    case
+      when x.value->>'report_id' = p_report_id then
+        x.value || pg_catalog.jsonb_build_object(
+          'status', 'submitted_to_neris',
+          'neris', coalesce(p_neris, '{}'::jsonb),
+          'updated_at', pg_catalog.now()
+        )
+      else x.value
+    end
+    order by x.ordinality
+  )
+  into v_reports
+  from pg_catalog.jsonb_array_elements(coalesce(v_reports, '[]'::jsonb))
+       with ordinality as x(value, ordinality);
+
+  update public.incidents
+  set reports = coalesce(v_reports, '[]'::jsonb),
+      updated_at = pg_catalog.now()
+  where cad = pg_catalog.btrim(p_cad);
+
+  insert into public.neris_submissions (
+    incident_id, report_id, status, neris_incident_id, request_metadata,
+    response_metadata, submitted_by, submitted_at
+  ) values (
+    p_incident_id, p_report_id, 'submitted',
+    nullif(p_neris->>'neris_incident_id', ''),
+    coalesce(p_payload, '{}'::jsonb) || pg_catalog.jsonb_build_object('report_id', p_report_id),
+    coalesce(p_neris, '{}'::jsonb),
+    auth.uid(), pg_catalog.now()
+  );
+
+  return coalesce(p_neris, '{}'::jsonb);
+end;
+$function$;
+
+grant execute on function public.neris_report_already_submitted(bigint, text) to authenticated;
+grant execute on function public.record_neris_submission(bigint, text, text, jsonb, jsonb) to authenticated;
+
+-- Recover finished legacy reports whose local status was incorrectly left as Draft/Completed.
+-- Never alter cancelled-en-route records or a report with a recorded accepted submission.
+update public.incidents i
+set reports = (
+  select pg_catalog.jsonb_agg(
+    case
+      when r.value->>'report_type' <> 'cancelled_en_route'
+       and nullif(r.value->>'finished_at', '') is not null
+       and r.value->>'status' in ('draft', 'complete', 'completed')
+       and not exists (
+         select 1 from public.neris_submissions n
+         where n.incident_id = d.incident_id
+           and n.report_id = r.value->>'report_id'
+           and n.status in ('submitted', 'accepted', 'success')
+       )
+      then r.value || pg_catalog.jsonb_build_object(
+        'status', 'ready_for_neris',
+        'recovered_for_neris_at', pg_catalog.now()
+      )
+      else r.value
+    end
+    order by r.ordinality
+  )
+  from pg_catalog.jsonb_array_elements(coalesce(i.reports, '[]'::jsonb))
+       with ordinality as r(value, ordinality)
+  left join public.incident_details d on d.cad = i.cad
+)
+where exists (
+  select 1
+  from pg_catalog.jsonb_array_elements(coalesce(i.reports, '[]'::jsonb)) r(value)
+  left join public.incident_details d on d.cad = i.cad
+  where r.value->>'report_type' <> 'cancelled_en_route'
+    and nullif(r.value->>'finished_at', '') is not null
+    and r.value->>'status' in ('draft', 'complete', 'completed')
+    and not exists (
+      select 1 from public.neris_submissions n
+      where n.incident_id = d.incident_id
+        and n.report_id = r.value->>'report_id'
+        and n.status in ('submitted', 'accepted', 'success')
+    )
+);
+
+update public.incident_details d
+set status = 'awaiting_neris'
+where d.status = 'draft'
+  and exists (
+    select 1
+    from public.incidents i,
+         lateral pg_catalog.jsonb_array_elements(coalesce(i.reports, '[]'::jsonb)) r(value)
+    where i.cad = d.cad
+      and r.value->>'status' = 'ready_for_neris'
+      and r.value->>'report_type' <> 'cancelled_en_route'
+  );
