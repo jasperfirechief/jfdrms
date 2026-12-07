@@ -177,7 +177,8 @@ async function makeStaffingPdf(date, rows, assignments, events, people, stations
   const personName=id=>{const p=(people||[]).find(x=>Number(x.id)===Number(id));return p?[p.first_name,p.last_name].filter(Boolean).join(" "):"Unknown employee"};
   const stationName=id=>(stations||[]).find(x=>Number(x.station_id)===Number(id))?.station_name||("Station "+id);
   const apparatusName=id=>(apparatus||[]).find(x=>Number(x.apparatus_id)===Number(id))?.unit_number||("Apparatus "+id);
-  let swapCount=0;\n  const effectiveAssignedIds=new Set();
+  let swapCount=0;
+  const effectiveAssignedIds=new Set();
   const leaveCounts={sick:0,vacation:0,kelly_day:0,other:0};
   for(const r of rows||[]){
     const section={title:(r.shift||"SHIFT")+" SHIFT • "+date,rows:[]};
