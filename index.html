@@ -1384,7 +1384,8 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   if(dr.error)throw new Error(dr.error.message);
   const reports=Array.isArray(ir.data.reports)?ir.data.reports:[];
   const all=reports.map(x=>x?.data||{}).filter(Boolean);
-  if(!all.length&&currentData)all.push(currentData);
+  const stableValue=v=>Array.isArray(v)?v.map(stableValue):v&&typeof v==="object"?Object.keys(v).sort().reduce((o,k)=>(o[k]=stableValue(v[k]),o),{}):v;
+  if(currentData&&!all.some(x=>JSON.stringify(stableValue(x))===JSON.stringify(stableValue(currentData))))all.push(currentData);
   const merged={...Object.assign({},...all),...(dr.data||{}),...(currentData||{}),rCad:cad};
   const arrayFields=["incident_types","patients","responding_apparatus","exposures","casualties","hazards","mitigationProtectiveActions","hazmatExposureConsequences","rescues","actions_taken","aid_records","nonfd_aid_records"];
   arrayFields.forEach(key=>{
