@@ -3139,7 +3139,7 @@ async function validateAndFinishReport(kind){
       const dispatch=norm(raw.dispatch),enroute=norm(raw.enroute),onscene=norm(raw.on_scene),cancelled=norm(raw.cancelled),inservice=norm(raw.in_service||raw.clear);
       if(!dispatch)return alert("Dispatch time is required for every responding apparatus.");
       if(!cancelled&&!inservice)return alert("Each responding apparatus must have either Cancelled or In Service entered.");
-      if(cancelled&&inservice&&cancelled!==inservice)return alert("Cancelled and In Service may both be entered, but they must be the same time.");
+      if(cancelled&&inservice&&jfdResponseTimeEpoch(raw.cancelled,data.rDate||$("rDate")?.value||"")!==jfdResponseTimeEpoch(raw.in_service||raw.clear,data.rDate||$("rDate")?.value||""))return alert("Cancelled and In Service may both be entered, but they must be the same date and time.");
       for(const [label,value] of [["Dispatch",dispatch],["En Route",enroute],["On Scene",onscene],["Cancelled",cancelled],["In Service",inservice]])if(value===null)return alert(label+" time must use military time HH:MM.");
       const chronology=jfdValidateResponseChronology(raw,[["dispatch","Dispatch"],["enroute","En Route"],["on_scene","On Scene"],["cancelled","Cancelled"],["in_service","In Service"]],data.rDate||$("rDate")?.value||"",(u.unit_number||"Responding apparatus")+": ");
       if(chronology.length)return alert("Correct responding apparatus dates/times before finishing:\n\n"+chronology.join("\n"));
