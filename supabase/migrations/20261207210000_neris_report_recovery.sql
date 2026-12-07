@@ -145,6 +145,34 @@ begin
       updated_at = pg_catalog.now()
   where cad = pg_catalog.btrim(p_cad);
 
+  if exists (
+    select 1
+    from pg_catalog.jsonb_array_elements(coalesce(v_reports, '[]'::jsonb)) x(value)
+    where x.value->>'report_type' <> 'cancelled_en_route'
+      and (
+        x.value->>'status' in ('ready_for_neris', 'complete', 'completed', 'neris_deleted')
+        or x.value->>'status' = 'draft'
+      )
+  ) then
+    update public.incident_details
+    set status = case
+          when exists (
+            select 1
+            from pg_catalog.jsonb_array_elements(coalesce(v_reports, '[]'::jsonb)) x(value)
+            where x.value->>'report_type' <> 'cancelled_en_route'
+              and x.value->>'status' = 'draft'
+              and nullif(x.value->>'finished_at', '') is null
+          ) then 'draft'
+          else 'awaiting_neris'
+        end
+    where incident_id = p_incident_id;
+  else
+    update public.incident_details
+    set status = 'complete',
+        completed_at = coalesce(completed_at, pg_catalog.now())
+    where incident_id = p_incident_id;
+  end if;
+
   insert into public.neris_submissions (
     incident_id, report_id, status, neris_incident_id, request_metadata,
     response_metadata, submitted_by, submitted_at
@@ -251,7 +279,7 @@ where iu.incident_id = d.incident_id
 
 update public.incident_details d
 set status = 'awaiting_neris'
-where d.status = 'draft'
+where d.status in ('draft', 'complete')
   and exists (
     select 1
     from public.incidents i,
