@@ -11,7 +11,7 @@ const roots=[...new Set(OPTIONS.map(x=>x.value.split("||")[0]))].sort((a,b)=>hum
 const hasPrefix=(prefix)=>OPTIONS.some(x=>x.value.startsWith(prefix+"||"));
 const children=(prefix)=>[...new Set(OPTIONS.filter(x=>x.value.startsWith(prefix+"||")).map(x=>x.value.slice(prefix.length+2).split("||")[0]))].sort((a,b)=>human(a).localeCompare(human(b)));
 const isExact=value=>byValue.has(value);
-const medicalListed=()=>String($("rPrimaryIncidentType")?.value||"").startsWith("MEDICAL|")||document.querySelectorAll("[data-patient-card]").length>0;
+const medicalListed=()=>[String($("rPrimaryIncidentType")?.value||""),...[...document.querySelectorAll("[id^='rIncidentType_']")].map(x=>String(x.value||""))].some(x=>x.startsWith("MEDICAL|")||x==="MEDICAL")||document.querySelectorAll("[data-patient-card]").length>0;
 const bls="EMERGENCY_MEDICAL_CARE||PROVIDE_BASIC_LIFE_SUPPORT";
 window.jfdActionRows=[];
 window.jfdLegacyActionsPending=[];
@@ -63,6 +63,7 @@ window.jfdLoadLegacyNerisActions=function(data){
    }else window.jfdLegacyActionsPending.push(value+(value==="OTHER"&&data.other_action_text?": "+data.other_action_text:""));
  }
  if(actionYes&&!old.length)window.jfdLegacyActionsPending.push("No specific action was saved on the previous report");
+ if(actionNo&&old.length)window.jfdLegacyActionsPending.push("The previous report recorded both No Action and these actions: "+old.join(", "));
  if(Array.isArray(data.action_selection_incomplete))window.jfdLegacyActionsPending.push(...data.action_selection_incomplete.map(x=>"Incomplete previous action selection: "+x));
  if(actionYes&&medicalListed()&&!window.jfdActionRows.some(r=>r.category==="EMERGENCY_MEDICAL_CARE"&&r.subaction==="PROVIDE_BASIC_LIFE_SUPPORT"))window.jfdActionRows.push({category:"EMERGENCY_MEDICAL_CARE",subaction:"PROVIDE_BASIC_LIFE_SUPPORT",detail:"",automatic:true});
  window.jfdRenderActionControls();
