@@ -306,7 +306,7 @@ function validate(){
  apparatus.forEach(a=>{
   const unit=a.name||a.unit_number||'Responding apparatus',dates=a.timeDates||{};
   if(!validTime(a.dispatch))e.push(unit+': dispatch time is required.');
-  if(!String(a.cancelled||'').trim()){if(!validTime(a.enroute))e.push(unit+': en-route time is required.');if(!validTime(a.onscene))e.push(unit+': on-scene time is required.');if(!validTime(a.service))e.push(unit+': in-service time is required();}
+  if(!String(a.cancelled||'').trim()){if(!validTime(a.enroute))e.push(unit+': en-route time is required.');if(!validTime(a.onscene))e.push(unit+': on-scene time is required.');if(!validTime(a.service))e.push(unit+': in-service time is required.');}
   const seq=['dispatch','enroute','onscene','cancelled','service'].filter(k=>String(a[k]||'').trim());let prev=null;
   seq.forEach(k=>{const t=stamp(dates[k]||incidentDate,a[k]);if(!Number.isFinite(t)){if(String(a[k]||'').trim())e.push(unit+': '+k+' time must use valid 24-hour HH:MM format.');return;}if(prev!==null&&t<prev)e.push(unit+': response times must be chronological. Check the event dates.');prev=t;});
  });
