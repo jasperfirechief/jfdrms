@@ -3618,7 +3618,7 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
     const medical=primary.startsWith("MEDICAL|");
     const bls="EMERGENCY_MEDICAL_CARE||PROVIDE_BASIC_LIFE_SUPPORT";
     if(action&&medical&&!window.jfdBlsDefaultApplied){
-      if(!window.jfdSelectedNerisActions.length)window.jfdSelectedNerisActions=[bls];
+      if(!window.jfdSelectedNerisActions.includes(bls))window.jfdSelectedNerisActions.push(bls);
       window.jfdBlsDefaultApplied=true;
     }
     box.innerHTML=(action?'<details class="border rounded-xl bg-slate-50"><summary class="cursor-pointer font-bold px-3 py-2 select-none">Select actions taken</summary><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 pt-1">'+window.NERIS_ACTION_TACTICS.map(o=>'<label class="flex items-center gap-2 border rounded-lg p-2 bg-white text-sm"><input type="checkbox" name="rActionsTaken" value="'+esc(o.value)+'" '+(window.jfdSelectedNerisActions.includes(o.value)?'checked':'')+'> '+esc(o.label)+'</label>').join("")+'</div><p class="text-xs text-slate-500 px-3 pb-3">Select all actions that apply. BLS is preselected for medical incidents; remove it only if it was not provided. Additional details belong in the Narrative.</p></details>':"")+
@@ -3825,7 +3825,7 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
     window.jfdIncidentTypes=(data.incident_types||[]).slice(1);window.jfdRenderIncidentTypes?.();
     window.jfdAids={fd:data.aid_records||[],nonfd:data.nonfd_aid_records||[]};window.jfdRenderAids?.();
     window.jfdRepeats={exposures:data.exposures||[],casualties:data.casualties||[],vehicles:data.vehicles||[],hazards:data.hazards||[],rescues:data.rescues||[]};
-    ["exposures","casualties","vehicles","hazards","rescues"].forEach(jfdRenderRepeats);window.jfdSelectedNerisActions=Array.isArray(data.actions_taken)?data.actions_taken.slice():[];window.jfdBlsDefaultApplied=Array.isArray(data.actions_taken);window.jfdRenderActionControls?.();
+    ["exposures","casualties","vehicles","hazards","rescues"].forEach(jfdRenderRepeats);window.jfdSelectedNerisActions=Array.isArray(data.actions_taken)?data.actions_taken.slice():[];window.jfdBlsDefaultApplied=false;window.jfdRenderActionControls?.();
     if(data.actions_taken?.length){setTimeout(()=>[...document.querySelectorAll("input[name='rActionsTaken']")].forEach(x=>x.checked=data.actions_taken.includes(x.value)),0);}
   };
   window.validateReportForNeris=function(data,apiChecked){
