@@ -1336,8 +1336,6 @@ window.adminSubmitReport=async function(cad,idx){
 
   const allReportData=reports.map(x=>x?.data||{});
   const merged={...Object.assign({},...allReportData),...(details.data||{}),...rep.data,rCad:cad,patients:allReportData.flatMap(x=>Array.isArray(x.patients)?x.patients:[]),responding_apparatus:allReportData.flatMap(x=>Array.isArray(x.responding_apparatus)?x.responding_apparatus:[])};
-  const apiValidation=await validateNerisPayloadWithApi(merged);
-  if(!apiValidation.ok)return alert("NERIS API validation failed:\n\n"+apiValidation.errors.join("\n"));
   // This is the only client path authorized to submit to live NERIS.
   const result=await submitReportToNeris(merged,details.data?.incident_id||null,true,rep.report_id,cad);
   if(!result.ok)return alert(result.error);
@@ -1378,24 +1376,15 @@ function jfdValidateResponseChronology(times,labels,fallbackDate,prefix){
   return errors;
 }
 async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
-  if(!incidentId)return {ok:false,errors:["This report must be attached to an incident before NERIS review."],warnings:[]};
-  const ir=await db.from("incidents").select("*").eq("cad",cad||"").maybeSingle();
+  if(!incidentId)return {ok:false,errors:["This report must be attached to an incident before it can be finished."],warnings:[]};
+  const ir=await db.from("incidents").select("cad").eq("cad",cad||"").maybeSingle();
   if(ir.error)throw new Error(ir.error.message);
   if(!ir.data)return {ok:false,errors:["Incident record not found."],warnings:[]};
-  const dr=await db.from("incident_details").select("*").eq("incident_id",incidentId).maybeSingle();
+  const dr=await db.from("incident_details").select("incident_id").eq("incident_id",incidentId).maybeSingle();
   if(dr.error)throw new Error(dr.error.message);
-  const reports=Array.isArray(ir.data.reports)?ir.data.reports:[];
-  const all=reports.map(x=>x?.data||{}).filter(Boolean);
-  const stableValue=v=>Array.isArray(v)?v.map(stableValue):v&&typeof v==="object"?Object.keys(v).sort().reduce((o,k)=>(o[k]=stableValue(v[k]),o),{}):v;
-  if(currentData&&!all.some(x=>JSON.stringify(stableValue(x))===JSON.stringify(stableValue(currentData))))all.push(currentData);
-  const merged={...Object.assign({},...all),...(dr.data||{}),...(currentData||{}),rCad:cad};
-  const arrayFields=["incident_types","patients","responding_apparatus","exposures","casualties","hazards","mitigationProtectiveActions","hazmatExposureConsequences","rescues","actions_taken","aid_records","nonfd_aid_records"];
-  arrayFields.forEach(key=>{
-    const rows=all.flatMap(x=>Array.isArray(x?.[key])?x[key]:[]);
-    if(rows.length)merged[key]=rows;
-  });
-  const api=await validateNerisPayloadWithApi(merged);
-  return {ok:api.ok,errors:api.errors||[],warnings:[],details:api.details||null};
+  if(!dr.data)return {ok:false,errors:["Incident detail record not found."],warnings:[]};
+  // No RMS-side NERIS content validation. NERIS decides acceptance at submission.
+  return {ok:true,errors:[],warnings:[],details:null};
 }
 async function validateNerisPayloadWithApi(data){
   const payload=buildNerisPayload(data),session=(await db.auth.getSession()).data?.session;if(!session)throw new Error("Authentication required.");
@@ -3013,7 +3002,6 @@ async function submitReportToNeris(data,incidentId,explicitAdminReview=false,rep
   if(!explicitAdminReview)return {ok:false,error:"NERIS submission requires an explicit administrator review/submit action."};
   if(profile?.app_role!=="admin")return {ok:false,error:"Administrator access required for NERIS submission."};
   if(!incidentId||!reportId||!cad)return {ok:false,error:"Incident and report identifiers are required."};
-  if(!data.rLocation)return {ok:false,error:"Incident location is required before NERIS submission."};
   const payload=buildNerisPayload(data),session=(await db.auth.getSession()).data?.session;
   if(!session)return {ok:false,error:"Authentication required."};
   const check=await fetch("/api/neris",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({action:"submit",payload,incident_id:incidentId,cad,report_id:reportId})});
@@ -3542,49 +3530,9 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
   }
   function jfdNerisRequirementPanel(){ return ""; }
   function jfdUpdateNerisRequirements(){
+    // Do not impose NERIS-specific requirements in JFDRMS.
+    // NERIS itself will determine whether a submitted payload is acceptable.
     jfdClearNerisRequired();
-    const types=[$("rPrimaryIncidentType")?.value,...[...document.querySelectorAll("[id^='rIncidentType_']")].map(x=>x.value)].filter(Boolean);
-    const upper=types.join(" ").toUpperCase();
-    const rows=[
-      ["rCad","Incident / CAD number"],
-      ["rDispatchIncidentNumber","Dispatch incident number"],
-      ["rLocation","Incident location"],
-      ["rDispatch","Dispatch time"],
-      ["rCallArrival","Call Arrival time"],
-      ["rCallAnswered","Call Answered time"],
-      ["rCallCreate","Call Create time"],
-      ["rPrimaryIncidentType","Primary incident type"]
-    ];
-    const structure=types.some(x=>/^FIRE\|\|STRUCTURE_FIRE/.test(String(x))) || /STRUCTURE_FIRE|STRUCTURE/.test(upper);
-    const confinedCooking=types.some(x=>/CONFINED_COOKING_APPLIANCE_FIRE/.test(String(x)));
-    if(structure){
-      rows.push(
-        ["rSmokePresence","Smoke alarm"],
-        ["rFireAlarm","Fire alarm"],
-        ["rOtherAlarm","Other alarm"],
-        ["rSuppression","Fire suppression"]
-      );
-      if(confinedCooking)rows.push(["rCookingSuppression","Cooking fire suppression"]);
-    }
-    jfdMarkNerisRequired(rows.map(x=>x[0]));
-    document.querySelectorAll(".report-response-unit").forEach(row=>{
-      const dispatch=row.querySelector('[data-report-unit-time="dispatch"]');
-      const cancel=row.querySelector('[data-report-unit-time="cancelled"]');
-      const service=row.querySelector('[data-report-unit-time="in_service"]');
-      [dispatch,cancel,service].forEach(el=>{ if(!el)return; const lab=el.closest("label"); lab?.querySelector(".jfd-required-badge")?.remove(); });
-      if(dispatch){
-        dispatch.required=true; dispatch.dataset.jfdNerisRequired="1";
-        dispatch.closest("label")?.insertAdjacentHTML("afterbegin",'');
-        const lab=dispatch.closest("label"); if(lab&&!lab.querySelector(".jfd-required-badge"))lab.insertAdjacentHTML("afterbegin",'<span class="jfd-required-badge ml-2 text-[10px] font-black uppercase text-red-700">NERIS REQUIRED</span>');
-      }
-      if(cancel||service){
-        [cancel,service].forEach(el=>{
-          if(!el)return;
-          const lab=el.closest("label");
-          if(lab&&!lab.querySelector(".jfd-required-badge"))lab.insertAdjacentHTML("afterbegin",'<span class="jfd-required-badge ml-2 text-[10px] font-black uppercase text-red-700">NERIS REQUIRED</span>');
-        });
-      }
-    });
   }
   function fireDetails(i,d){
     return card("Fire Details",'<div class="grid md:grid-cols-2 gap-3">'+
