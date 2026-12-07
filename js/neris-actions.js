@@ -23,8 +23,10 @@ window.jfdRenderActionControls=function(){
  const box=$("jfdActionControls");if(!box)return;
  const yes=$("rActionTaken")?.checked===true, no=$("rNoActionTaken")?.checked===true;
  if(yes&&no){$("rNoActionTaken").checked=false;}
- if(yes&&medicalListed()&&!window.jfdActionRows.some(r=>r.category==="EMERGENCY_MEDICAL_CARE"&&r.subaction==="PROVIDE_BASIC_LIFE_SUPPORT")){
-   window.jfdActionRows.push({category:"EMERGENCY_MEDICAL_CARE",subaction:"PROVIDE_BASIC_LIFE_SUPPORT",detail:"",automatic:true});
+ if(yes&&medicalListed()){
+   const medicalAction=window.jfdActionRows.find(r=>r.category==="EMERGENCY_MEDICAL_CARE"&&r.subaction==="PROVIDE_BASIC_LIFE_SUPPORT");
+   if(medicalAction)medicalAction.automatic=true;
+   else window.jfdActionRows.push({category:"EMERGENCY_MEDICAL_CARE",subaction:"PROVIDE_BASIC_LIFE_SUPPORT",detail:"",automatic:true});
  }
  if(!yes)window.jfdActionRows=[];
  const options=(items,selected,placeholder)=>'<option value="">'+esc(placeholder||"Select...")+'</option>'+items.map(v=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(human(v))+'</option>').join("");
@@ -65,7 +67,7 @@ window.jfdLoadLegacyNerisActions=function(data){
  if(actionYes&&!old.length)window.jfdLegacyActionsPending.push("No specific action was saved on the previous report");
  if(actionNo&&old.length)window.jfdLegacyActionsPending.push("The previous report recorded both No Action and these actions: "+old.join(", "));
  if(Array.isArray(data.action_selection_incomplete))window.jfdLegacyActionsPending.push(...data.action_selection_incomplete.map(x=>"Incomplete previous action selection: "+x));
- if(actionYes&&medicalListed()&&!window.jfdActionRows.some(r=>r.category==="EMERGENCY_MEDICAL_CARE"&&r.subaction==="PROVIDE_BASIC_LIFE_SUPPORT"))window.jfdActionRows.push({category:"EMERGENCY_MEDICAL_CARE",subaction:"PROVIDE_BASIC_LIFE_SUPPORT",detail:"",automatic:true});
+ if(actionYes&&medicalListed()){const medicalAction=window.jfdActionRows.find(r=>r.category==="EMERGENCY_MEDICAL_CARE"&&r.subaction==="PROVIDE_BASIC_LIFE_SUPPORT");if(medicalAction)medicalAction.automatic=true;else window.jfdActionRows.push({category:"EMERGENCY_MEDICAL_CARE",subaction:"PROVIDE_BASIC_LIFE_SUPPORT",detail:"",automatic:true});}
  window.jfdRenderActionControls();
 };
 window.jfdCollectNerisActions=function(){
