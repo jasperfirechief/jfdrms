@@ -26,7 +26,7 @@ window.jfdRenderActionControls=function(){
  if(yes&&medicalListed()&&!window.jfdActionRows.some(r=>r.category==="EMERGENCY_MEDICAL_CARE"&&r.subaction==="PROVIDE_BASIC_LIFE_SUPPORT")){
    window.jfdActionRows.push({category:"EMERGENCY_MEDICAL_CARE",subaction:"PROVIDE_BASIC_LIFE_SUPPORT",detail:"",automatic:true});
  }
- if(!yes)window.jfdActionRows=window.jfdActionRows.filter(r=>!r.automatic);
+ if(!yes)window.jfdActionRows=[];
  const options=(items,selected,placeholder)=>'<option value="">'+esc(placeholder||"Select...")+'</option>'+items.map(v=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(human(v))+'</option>').join("");
  const rows=yes?window.jfdActionRows.map((row,i)=>{
    const childValues=row.category?children(row.category):[];
@@ -42,6 +42,7 @@ window.jfdRenderActionControls=function(){
  if(no&&window.jfdSavedNoActionReason&&$("rNoActionReason"))$("rNoActionReason").value=window.jfdSavedNoActionReason;
  if(no&&window.jfdNoActionReasonPending&&!window.jfdSavedNoActionReason){$("rNoActionReason").value="";}
  if(pending&&window.jfdLegacyReviewed)$("jfdLegacyActionsReviewed").checked=true;
+ box.querySelector("#jfdLegacyActionsReviewed")?.addEventListener("change",e=>{window.jfdLegacyReviewed=e.target.checked;});
 };
 window.jfdLoadLegacyNerisActions=function(data){
  data=data&&typeof data==="object"?data:{};
@@ -67,12 +68,14 @@ window.jfdLoadLegacyNerisActions=function(data){
 };
 window.jfdCollectNerisActions=function(){
  const yes=$("rActionTaken")?.checked===true,no=$("rNoActionTaken")?.checked===true;
+ if(yes&&medicalListed()&&!window.jfdActionRows.some(r=>r.category==="EMERGENCY_MEDICAL_CARE"&&r.subaction==="PROVIDE_BASIC_LIFE_SUPPORT"))window.jfdActionRows.push({category:"EMERGENCY_MEDICAL_CARE",subaction:"PROVIDE_BASIC_LIFE_SUPPORT",detail:"",automatic:true});
  const actions=yes?window.jfdActionRows.map(r=>{const parts=[r.category,r.subaction,r.detail].filter(Boolean);return parts.join("||");}).filter(v=>byValue.has(v)):[];
  const reviewed=$("jfdLegacyActionsReviewed")?.checked===true;
  return {action_taken:yes,no_action_taken:no,actions_taken:[...new Set(actions)],rNoActionReason:no?String($("rNoActionReason")?.value||""):"",legacy_actions_unmapped:reviewed?[]:window.jfdLegacyActionsPending.slice(),legacy_actions_reviewed:reviewed};
 };
 const oldApply=window.applyPreviousReportValues;
 if(typeof oldApply==="function")window.applyPreviousReportValues=function(data){oldApply(data);window.jfdLoadLegacyNerisActions(data||{});};
+document.addEventListener("change",e=>{if(e.target?.id==="rPrimaryIncidentType"||e.target?.hasAttribute?.("data-patient-card"))window.jfdRenderActionControls();});
 const oldBuild=window.buildNerisPayload;
 if(typeof oldBuild==="function")window.buildNerisPayload=function(data,...args){const actionData=window.jfdCollectNerisActions();return oldBuild({...data,...actionData},...args);};
 })();
