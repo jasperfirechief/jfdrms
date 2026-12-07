@@ -1716,6 +1716,25 @@ async function deleteShiftCalendarEvent(id,date){
  try{await shiftCalendarEventRequest("delete",{event_id:id});await renderStaffingCalendarDetails(date,staffShiftForDate(date));await renderStaffCalendar();}
  catch(e){alert(e.message)}
 }
+function applyApprovedSwapOverlay(assignments,events){
+  const rows=(assignments||[]).map(a=>({...a,daily_personnel_assignments:[...(a.daily_personnel_assignments||[])]}));
+  for(const event of events||[]){
+    if(event.event_type!=="swap"||!event.personnel_id||!event.replacement_personnel_id)continue;
+    const originalId=Number(event.personnel_id),replacementId=Number(event.replacement_personnel_id);
+    const source=rows.find(a=>(a.daily_personnel_assignments||[]).some(p=>Number(p.personnel_id)===originalId));
+    const original=source?.daily_personnel_assignments?.find(p=>Number(p.personnel_id)===originalId);
+    const replacement=event.replacement||null;
+    if(!source||!original||!replacement)continue;
+    const stationId=Number(event.station_id||source.station_id),apparatusId=Number(event.apparatus_id||source.apparatus_id);
+    const target=rows.find(a=>Number(a.station_id)===stationId&&Number(a.apparatus_id)===apparatusId)||source;
+    if(rows.some(a=>(a.daily_personnel_assignments||[]).some(p=>Number(p.personnel_id)===replacementId)))continue;
+    if(event.is_full_shift)source.daily_personnel_assignments=source.daily_personnel_assignments.filter(p=>Number(p.personnel_id)!==originalId);
+    const substitute={...original,personnel_id:replacementId,personnel:{...replacement,id:replacementId},swap_replacement:true,swap_original_id:originalId};
+    if(!event.is_full_shift){substitute.scheduled_start_time=event.start_time||original.scheduled_start_time;substitute.scheduled_end_time=event.end_time||original.scheduled_end_time;}
+    target.daily_personnel_assignments.push(substitute);
+  }
+  return rows;
+}
 async function renderStaffingCalendarDetails(date,shift){
   shift=staffShiftForDate(date);
   const out=$("staffCalendarDetails");
@@ -1741,7 +1760,9 @@ async function renderStaffingCalendarDetails(date,shift){
         }).join("")+'</div>';
       }).join("");
       const eventHtml=(data.events||[]).map(x=>{
-        const person=x.person||{},replacement=x.replacement||{},st=(data.stations||[]).find(z=>Number(z.station_id)===Number(x.station_id)),ap=(data.apparatus||[]).find(z=>Number(z.apparatus_id)===Number(x.apparatus_id));
+        const person=x.person||{},replacement=x.replacement||{};
+        const replacementAssignment=(data.assignments||[]).find(a=>(a.daily_personnel_assignments||[]).some(p=>Number(p.personnel_id)===Number(x.replacement_personnel_id)));
+        const st=(data.stations||[]).find(z=>Number(z.station_id)===Number(x.station_id||replacementAssignment?.station_id)),ap=(data.apparatus||[]).find(z=>Number(z.apparatus_id)===Number(x.apparatus_id||replacementAssignment?.apparatus_id));
         const type=x.event_type==="swap"?"Personnel swap":String(x.leave_type||"Leave").replace("_"," ");
         const dateInfo=x.event_type==="swap"?"Effective "+(x.effective_date||"Not set"):"Leave "+(x.leave_start_date||"Not set")+(x.leave_end_date?" through "+x.leave_end_date:" (ongoing)");
         return '<div class="rounded-lg border p-3 mb-2"><div class="font-semibold">'+esc(type)+'</div><div class="text-sm mt-1">'+esc((person.first_name||"")+" "+(person.last_name||""))+(replacement.first_name?' → '+esc(replacement.first_name+" "+(replacement.last_name||"")):"")+'</div><div class="text-xs text-slate-500 mt-1">'+esc([dateInfo,st?.station_name,ap?.unit_number].filter(Boolean).join(" · "))+'</div>'+(x.notes?'<p class="text-sm mt-2">'+esc(x.notes)+'</p>':"")+'</div>';
@@ -1755,14 +1776,16 @@ async function renderStaffingCalendarDetails(date,shift){
     const s=await db.from("daily_staffing").select("staffing_id").eq("staffing_date",date).eq("shift",shift).maybeSingle();
     if(s.error)throw s.error;
     if(!s.data){out.innerHTML='<p class="text-sm text-slate-500">No regular shift staffing has been saved for this date and shift.</p>'+specialHtml+shiftEventHtml;return}
-    const a=await db.from("daily_app_assignments").select("station_id,apparatus_id,daily_personnel_assignments(assignment_role,personnel(first_name,last_name,role))").eq("staffing_id",s.data.staffing_id);
+    const a=await db.from("daily_app_assignments").select("station_id,apparatus_id,daily_personnel_assignments(personnel_id,assignment_role,personnel(id,first_name,last_name,role))").eq("staffing_id",s.data.staffing_id);
     if(a.error)throw a.error;
     const rows=a.data||[];
     const staffingComplete=staffingAssignmentsComplete(rows);
-    const ev=await db.from("daily_staffing_events").select("*,person:personnel!daily_staffing_events_personnel_id_fkey(first_name,last_name,role),replacement:personnel!daily_staffing_events_replacement_personnel_id_fkey(first_name,last_name,role)").eq("staffing_id",s.data.staffing_id).order("created_at");
+    const ev=await db.from("daily_staffing_events").select("*,person:personnel!daily_staffing_events_personnel_id_fkey(first_name,last_name,role),replacement:personnel!daily_staffing_events_replacement_personnel_id_fkey(id,first_name,last_name,role)").eq("staffing_id",s.data.staffing_id).order("created_at");
     if(ev.error)throw ev.error;
+    const shiftEvents=(ev.data||[]).filter(x=>x.person?.role!=="clerk"&&x.replacement?.role!=="clerk");
+    const effectiveRows=applyApprovedSwapOverlay(rows,shiftEvents);
     const sections=stations.map(st=>{
-      const assigned=rows.filter(x=>Number(x.station_id)===Number(st.station_id));
+      const assigned=effectiveRows.filter(x=>Number(x.station_id)===Number(st.station_id));
       if(!assigned.length)return "";
       return '<div class="mb-3 rounded-lg border p-3"><h4 class="font-bold">'+esc(st.station_name)+'</h4>'+assigned.map(x=>{
         const ap=apparatus.find(z=>Number(z.apparatus_id)===Number(x.apparatus_id));
@@ -1773,8 +1796,9 @@ async function renderStaffingCalendarDetails(date,shift){
     const eventHtml=(ev.data||[]).filter(x=>x.person?.role!=="clerk"&&x.replacement?.role!=="clerk").map(x=>{
       const person=x.person||{};
       const replacement=x.replacement||{};
-      const st=stations.find(z=>Number(z.station_id)===Number(x.station_id));
-      const ap=apparatus.find(z=>Number(z.apparatus_id)===Number(x.apparatus_id));
+      const replacementAssignment=effectiveRows.find(a=>(a.daily_personnel_assignments||[]).some(p=>Number(p.personnel_id)===Number(x.replacement_personnel_id)));
+      const st=stations.find(z=>Number(z.station_id)===Number(x.station_id||replacementAssignment?.station_id));
+      const ap=apparatus.find(z=>Number(z.apparatus_id)===Number(x.apparatus_id||replacementAssignment?.apparatus_id));
       const duration=staffEventDuration(x);
       const type=x.event_type==="swap"?"Personnel swap":(String(x.leave_type||"Leave").replace("_"," "));
       const dateInfo=x.event_type==="swap"?("Effective "+(x.effective_date||"Not set")):("Leave "+(x.leave_start_date||"Not set")+(x.leave_end_date?" through "+x.leave_end_date:" (ongoing)"));
