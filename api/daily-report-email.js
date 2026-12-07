@@ -204,7 +204,6 @@ async function makeStaffingPdf(date, rows, assignments, events, people, stations
       }
     }
     if(!apps.length)section.rows.push(["Station / apparatus assignments","No station/apparatus assignments saved."]);
-    const shiftEvents=(events||[]).filter(e=>Number(e.staffing_id)===Number(r.staffing_id));
     const shiftRoster=(people||[]).filter(p=>p.active!==false&&!isTestAccount(p)&&String(p.shift||"").toUpperCase()===String(r.shift||"").toUpperCase());
     const ptRoster=(people||[]).filter(p=>{
       const isPartTime=String(p.shift||"").toLowerCase().includes("part");
