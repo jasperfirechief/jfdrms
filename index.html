@@ -2583,9 +2583,9 @@ async function openAdminIncidentPackage(cad){
    const statusLabel={draft:"Draft",awaiting_neris:"Awaiting NERIS Review",complete:"Completed",submitted_to_neris:"Submitted to NERIS"}[status]||status||"Saved";
    const reportCards=reports.length?reports.map((rep,idx)=>{
      const kind=rep?.data?.rUnifiedIncidentReport?"Incident Report":String(rep.report_type||"").startsWith("pcr_")?"Patient Care Report":"Fire Incident Report";
-     const st=reportStatusLabel(rep.status),rid=String(rep.report_id||"");
+     const st=jfdReportNeedsNeris(rep)?"Awaiting NERIS Submission":reportStatusLabel(rep.status),rid=String(rep.report_id||"");
      const btn=(action,label,cls)=>{const q=JSON.stringify(cad)+","+JSON.stringify(rid);const fn=action==="open"?"window.generateIncidentPdf":action==="view"?"window.openSavedReport":action==="download"?"window.downloadIncidentPdf":action==="email"?"window.emailIncidentPdf":action==="delete"?"window.adminDeleteReportFromButton":action==="submit"?"window.adminSubmitReport":"";const args=action==="delete"?"{dataset:{cad:"+JSON.stringify(cad)+",reportId:"+JSON.stringify(rid)+"}}":action==="submit"?JSON.stringify(cad)+","+JSON.stringify(idx):q;return '<button type="button" onclick=\'return '+fn+'('+args+');\' class="'+cls+'">'+label+'</button>';};
-     const review=profile?.app_role==="admin"&&rep.status==="ready_for_neris"?btn("submit","Review / Submit","bg-amber-600 text-white px-3 py-2 rounded-lg text-sm font-bold"):"";
+     const review=profile?.app_role==="admin"&&jfdReportNeedsNeris(rep)?btn("submit","Review / Submit","bg-amber-600 text-white px-3 py-2 rounded-lg text-sm font-bold"):"";
      const edit=profile?.app_role==="admin"&&rep.status!=="submitted_to_neris"?'<button type="button" data-edit-cad="'+esc(cad)+'" data-edit-report-id="'+esc(rid)+'" onclick="return window.editSavedReportFromButton(this)" class="bg-indigo-700 text-white px-3 py-2 rounded-lg font-bold text-sm">Edit Report</button>':"";
      return '<div class="border rounded-xl p-4 bg-slate-50"><div class="flex flex-wrap justify-between gap-3"><div><div class="font-black">'+esc(kind)+'</div><div class="text-sm text-slate-500 mt-1">'+esc(st)+'</div><div class="text-xs text-slate-400 mt-1">Report '+(idx+1)+' of '+reports.length+'</div></div><div class="flex flex-wrap gap-2">'+btn("open","Open PDF","bg-slate-950 text-white px-3 py-2 rounded-lg font-bold text-sm")+btn("view","View Report","border px-3 py-2 rounded-lg font-bold text-sm")+edit+review+btn("download","Download PDF","bg-blue-700 text-white px-3 py-2 rounded-lg font-bold text-sm")+btn("email","Email PDF","bg-emerald-700 text-white px-3 py-2 rounded-lg font-bold text-sm")+btn("delete","Delete","bg-red-600 text-white px-3 py-2 rounded-lg font-bold text-sm")+'</div></div></div>';
    }).join(""):'<div class="border rounded-xl p-4 text-sm text-slate-500">No reports are attached to this incident.</div>';
@@ -2601,7 +2601,7 @@ function openReportView(view){
 }
 async function renderReports(){
  if(!["admin","officer","clerk"].includes(String(profile?.app_role||"")))return alert("Reports are available to officers, administrators, and Clerks.");
- const list=$("reportsList");if(!list)return;list.innerHTML='<div class="card p-5 text-sm text-slate-500">Loading reports...</div>';let incidentRows=[];try{incidentRows=await fetchAllIncidentsForReports()}catch(e){list.innerHTML='<div class="card p-5 text-red-600">'+esc(e?.message||String(e))+'</div>';return;}const rows=[];(incidentRows||[]).forEach(i=>(Array.isArray(i.reports)?i.reports:[]).forEach((rep,idx)=>{if(profile?.app_role==="clerk"&&(String(rep?.report_type||"").startsWith("pcr_")||rep?.status==="draft"))return;rows.push({i,rep,idx,locked:false})}));window._jfdReportRows=rows;list.innerHTML=reportsHome();
+ const list=$("reportsList");if(!list)return;list.innerHTML='<div class="card p-5 text-sm text-slate-500">Loading reports...</div>';let incidentRows=[];try{incidentRows=await fetchAllIncidentsForReports()}catch(e){list.innerHTML='<div class="card p-5 text-red-600">'+esc(e?.message||String(e))+'</div>';return;}const rows=[];(incidentRows||[]).forEach(i=>(Array.isArray(i.reports)?i.reports:[]).forEach((rep,idx)=>{if(profile?.app_role==="clerk"&&(String(rep?.report_type||"").startsWith("pcr_")||(rep?.status==="draft"&&!jfdReportNeedsNeris(rep))))return;rows.push({i,rep,idx,locked:false})}));window._jfdReportRows=rows;list.innerHTML=reportsHome();
 }
 async function adminSubmitReportFromButton(btn){
   if(profile?.app_role!=="admin")return alert("Administrator access required.");
@@ -2613,6 +2613,16 @@ async function adminSubmitReportFromButton(btn){
   if(idx<0)return alert("Report not found.");
   return adminSubmitReport(cad,idx);
 }
+window.jfdHandleReportAction=function(btn){
+  const cad=btn?.dataset?.cad||"",reportId=btn?.dataset?.reportId||"",action=btn?.dataset?.reportAction||"";
+  if(!cad||!reportId)return alert("Report identifier is missing.");
+  if(action==="open")return window.generateIncidentPdf(cad,reportId);
+  if(action==="download")return window.downloadIncidentPdf(cad,reportId);
+  if(action==="email")return window.emailIncidentPdf(cad,reportId);
+  if(action==="submit")return adminSubmitReportFromButton(btn);
+  if(action==="delete_neris")return window.adminDeleteNerisIncident(cad,reportId);
+  return alert("Unknown report action.");
+};
 function completedReportSearchText(x){
   const rep=x.rep||{},i=x.i||{};
   return [i.cad,i.type,i.location,i.dispatch_time,i.updated_at,rep.report_type,rep.status,JSON.stringify(rep.data||{}),JSON.stringify(rep||{}),rep.data?.rLocation,rep.data?.location,rep.data?.address,rep.data?.rOwnerAddress,rep.data?.rOccupantAddress,rep.data?.occupancy_name,rep.data?.rOccupancyName,rep.data?.rNarrative,rep.data?.narrative,window.jfdNormalizeAddress?.(i.location),window.jfdNormalizeAddress?.(rep.data?.rLocation),window.jfdNormalizeAddress?.(rep.data?.address),window.jfdNormalizeAddress?.(rep.data?.rOwnerAddress),window.jfdNormalizeAddress?.(rep.data?.rOccupantAddress),window.jfdNormalizeSearchText?.(i.location),window.jfdNormalizeSearchText?.(rep.data?.rLocation),window.jfdNormalizeSearchText?.(rep.data?.address),window.jfdNormalizeSearchText?.(rep.data?.rOwnerAddress),window.jfdNormalizeSearchText?.(rep.data?.rOccupantAddress)].filter(Boolean).join(" ").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
