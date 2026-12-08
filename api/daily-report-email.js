@@ -4,6 +4,137 @@ import { handleSpecialEvents } from "../lib/special-events.js";
 import { handleShiftCalendarEvents } from "../lib/shift-calendar-events.js";
 import { handleClerkStaffing } from "../lib/clerk-staffing.js";
 
+import { createSign } from "node:crypto";
+
+function driveBase64Url(value) {
+  return Buffer.from(value).toString("base64").replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
+}
+
+async function getGoogleDriveAccessToken() {
+  const raw=process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+  if(!raw) throw new Error("Google Drive upload is not configured: GOOGLE_SERVICE_ACCOUNT_JSON is missing.");
+  let account;
+  try { account=JSON.parse(raw); } catch { throw new Error("Google Drive service-account JSON is not valid JSON."); }
+  if(!account.client_email||!account.private_key) throw new Error("Google Drive service-account JSON is missing client_email or private_key.");
+  const now=Math.floor(Date.now()/1000);
+  const header=driveBase64Url(JSON.stringify({alg:"RS256",typ:"JWT"}));
+  const claim=driveBase64Url(JSON.stringify({
+    iss:account.client_email,
+    scope:"https://www.googleapis.com/auth/drive",
+    aud:"https://oauth2.googleapis.com/token",
+    iat:now,
+    exp:now+3600
+  }));
+  const unsigned=header+"."+claim;
+  const signer=createSign("RSA-SHA256");
+  signer.update(unsigned);
+  signer.end();
+  const assertion=unsigned+"."+driveBase64Url(signer.sign(String(account.private_key).replace(/\\n/g,"\n")));
+  const response=await fetch("https://oauth2.googleapis.com/token",{
+    method:"POST",
+    headers:{"Content-Type":"application/x-www-form-urlencoded"},
+    body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion})
+  });
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.access_token) throw new Error("Google Drive authentication failed: "+String(result.error_description||result.error||"token request failed").slice(0,240));
+  return result.access_token;
+}
+
+async function googleDriveJson(url,token,options={}) {
+  const response=await fetch(url,{
+    ...options,
+    headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",...(options.headers||{})}
+  });
+  const raw=await response.text();
+  let data={};
+  try { data=raw?JSON.parse(raw):{}; } catch { data={message:raw}; }
+  if(!response.ok) throw new Error("Google Drive API "+response.status+": "+String(data.error?.message||data.message||"request failed").slice(0,300));
+  return data;
+}
+
+function driveQueryEscape(value) {
+  return String(value).replace(/\\/g,"\\\\").replace(/'/g,"\\'");
+}
+
+async function findDriveItem(name,parentId,mimeType,token) {
+  const q="name='"+driveQueryEscape(name)+"' and '"+driveQueryEscape(parentId)+"' in parents and trashed=false"+(mimeType?" and mimeType='"+mimeType+"'":"");
+  const url="https://www.googleapis.com/drive/v3/files?q="+encodeURIComponent(q)+"&pageSize=100&fields=files(id,name,mimeType)&supportsAllDrives=true&includeItemsFromAllDrives=true";
+  const result=await googleDriveJson(url,token);
+  return Array.isArray(result.files)?result.files[0]||null:null;
+}
+
+async function ensureDriveFolder(parentId,name,token) {
+  const existing=await findDriveItem(name,parentId,"application/vnd.google-apps.folder",token);
+  if(existing)return existing.id;
+  const created=await googleDriveJson("https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name",token,{
+    method:"POST",
+    body:JSON.stringify({name,mimeType:"application/vnd.google-apps.folder",parents:[parentId]})
+  });
+  if(!created.id)throw new Error("Google Drive did not return an ID for the "+name+" folder.");
+  return created.id;
+}
+
+async function putDrivePdf(folderId,filename,bytes,token) {
+  const existing=await findDriveItem(filename,folderId,null,token);
+  const boundary="jfd_drive_"+Date.now().toString(36)+Math.random().toString(36).slice(2);
+  const metadata={name:filename,...(existing?{}:{parents:[folderId]})};
+  const prefix=Buffer.from("--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+JSON.stringify(metadata)+"\r\n--"+boundary+"\r\nContent-Type: application/pdf\r\n\r\n");
+  const suffix=Buffer.from("\r\n--"+boundary+"--");
+  const body=Buffer.concat([prefix,Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes),suffix]);
+  const base=existing
+    ?"https://www.googleapis.com/upload/drive/v3/files/"+encodeURIComponent(existing.id)+"?uploadType=multipart&supportsAllDrives=true&fields=id,name"
+    :"https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name";
+  const response=await fetch(base,{
+    method:existing?"PATCH":"POST",
+    headers:{Authorization:"Bearer "+token,"Content-Type":"multipart/related; boundary="+boundary},
+    body
+  });
+  const raw=await response.text();
+  let result={};
+  try { result=raw?JSON.parse(raw):{}; } catch { result={message:raw}; }
+  if(!response.ok||!result.id)throw new Error("Google Drive PDF upload failed: "+String(result.error?.message||result.message||response.statusText||"unknown error").slice(0,300));
+  return {id:result.id,name:result.name,updated:!!existing};
+}
+
+async function uploadDailyReportPdfs(shiftDate,pdfs) {
+  const folderIds=[...new Set(String(process.env.GOOGLE_DRIVE_DAILY_REPORTS_FOLDER_IDS||"").split(",").map(x=>x.trim()).filter(Boolean))];
+  if(!folderIds.length)throw new Error("Google Drive upload is not configured: GOOGLE_DRIVE_DAILY_REPORTS_FOLDER_IDS is missing.");
+  if(!Array.isArray(pdfs)||!pdfs.length)return [];
+  const year=String(shiftDate).slice(0,4);
+  const monthNumber=Number(String(shiftDate).slice(5,7));
+  const monthNames=["January","February","March","April","May","June","July","August","September","October","November","December"];
+  const month=monthNames[monthNumber-1];
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(shiftDate))||!month)throw new Error("A valid shift date is required for Google Drive filing.");
+  const token=await getGoogleDriveAccessToken();
+  const results=[];
+  for(const rootId of folderIds) {
+    const result={folder_id:rootId,ok:true,uploaded:0,failed:[]};
+    try {
+      const yearId=await ensureDriveFolder(rootId,year,token);
+      const monthId=await ensureDriveFolder(yearId,month,token);
+      for(const pdf of pdfs) {
+        try {
+          const originalName=String(pdf.filename||"Daily Report.pdf").replace(/[\\/:*?"<>|]/g,"-");
+          const filename=String(shiftDate)+" - "+originalName;
+          const bytes=Buffer.isBuffer(pdf.content)?pdf.content:Buffer.from(String(pdf.content||""),"base64");
+          if(!bytes.length)throw new Error("PDF attachment was empty.");
+          await putDrivePdf(monthId,filename,bytes,token);
+          result.uploaded++;
+        } catch(error) {
+          result.failed.push({filename:String(pdf.filename||"PDF"),error:error?.message||"Upload failed"});
+        }
+      }
+      if(result.failed.length)result.ok=false;
+    } catch(error) {
+      result.ok=false;
+      result.error=error?.message||"Google Drive folder setup failed.";
+    }
+    results.push(result);
+  }
+  return results;
+}
+
+
 const SUPABASE_URL = "https://audgtwcctdoiptuekqvn.supabase.co";
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -650,6 +781,13 @@ async function handleManualShiftPackage(req,res,mode="email") {
       pages.forEach(page=>merged.addPage(page));
     }
     const combined=await merged.save(),filename="JFD Daily Report Package - "+date+" - "+shift+" Shift.pdf";
+    let driveUploads=[];
+    try {
+      driveUploads=await uploadDailyReportPdfs(date,[{filename,content:Buffer.from(combined)}]);
+    } catch(error) {
+      driveUploads=[{ok:false,error:error?.message||"Google Drive upload failed."}];
+      console.error("Manual daily package Google Drive upload failed",error);
+    }
     if(mode==="download"){
       res.setHeader("Content-Type","application/pdf");
       res.setHeader("Content-Disposition",'attachment; filename="'+filename.replace(/"/g,"")+'"');
@@ -659,7 +797,7 @@ async function handleManualShiftPackage(req,res,mode="email") {
     const recipient=String(user.email||"").trim().toLowerCase();
     const to=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)?recipient:"firechief@jaspercity.com";
     await sendDepartmentMail({to,subject:"Jasper Fire Department - Daily Report Package - "+date+" - "+shift+" Shift",text:"Attached is the complete daily report package for "+date+" "+shift+" Shift (0700 through 0700 Central).\n\nIncluded PDFs: "+pdfs.length+"\nIncident / standalone reports: "+reportCount+"\nApparatus checks: "+(checks||[]).length+"\nTraining reports: "+(training||[]).length+"\nHydrant inspections: "+(hydrantInspections||[]).length+"\nHydrant flow tests: "+(hydrantFlowTests||[]).length+"\n\nJasper Fire Department RMS",attachments:[{content:Buffer.from(combined).toString("base64"),filename}]});
-    return res.status(200).json({ok:true,recipient:to,date,shift,pdf_count:pdfs.length,incident_report_count:reportCount,apparatus_checks:(checks||[]).length,training_reports:(training||[]).length,hydrant_inspections:(hydrantInspections||[]).length,hydrant_flow_tests:(hydrantFlowTests||[]).length});
+    return res.status(200).json({ok:true,recipient:to,date,shift,pdf_count:pdfs.length,incident_report_count:reportCount,apparatus_checks:(checks||[]).length,training_reports:(training||[]).length,hydrant_inspections:(hydrantInspections||[]).length,hydrant_flow_tests:(hydrantFlowTests||[]).length,drive_uploads:driveUploads});
   }catch(error){console.error("Manual shift report package failed",error);return res.status(500).json({error:error?.message||"Could not generate the shift report package."});}
 }
 
@@ -794,6 +932,14 @@ export default async function handler(req,res) {
       attachments.push({content:Buffer.from(pdf).toString("base64"),filename:String(attachmentNumber++).padStart(2,"0")+" - Standalone - "+label+".pdf"});
       reportCount++;
     }
+    let driveUploadResults=[];
+    try {
+      driveUploadResults=await uploadDailyReportPdfs(shiftStart,attachments);
+    } catch(error) {
+      driveUploadResults=[{ok:false,error:error?.message||"Google Drive upload failed."}];
+      console.error("Scheduled daily package Google Drive upload failed",error);
+    }
+    const driveUploadFailed=driveUploadResults.some(x=>!x.ok||x.failed?.length);
     // Deliver each department report to its designated mailbox. Isolate failures so one
     // recipient's mail issue cannot prevent the Fire Chief's complete daily packet.
     const reportEmailResults = {};
@@ -814,11 +960,11 @@ export default async function handler(req,res) {
     ]);
     // Always deliver the daily shift package to the Fire Chief, even when no incident or standalone reports exist.
     await sendEmail(attachments,shiftStart,shiftEnd,packageIncidents.length,reportCount,activitySummary,(training||[]).length);
-    const partialDelivery=Object.values(reportEmailResults).some(x=>!x.sent);
+    const partialDelivery=Object.values(reportEmailResults).some(x=>!x.sent)||driveUploadFailed;
     try {
       await supa("daily_report_email_runs?run_id=eq."+emailRunId,{method:"PATCH",body:JSON.stringify({status:partialDelivery?"partial":"sent",sent_at:new Date().toISOString(),incident_count:packageIncidents.length,report_count:reportCount,attachment_count:attachments.length,error_message:partialDelivery?JSON.stringify(reportEmailResults):null})});
     } catch(logError) { console.error("Daily report run-history update failed",logError); }
-    return res.status(200).json({ok:true,shift_start:shiftStart,shift_end:shiftEnd,incidents:packageIncidents.length,reports:reportCount,training_reports:(training||[]).length,attachments:attachments.length,recipient:"firechief@jaspercity.com",department_report_emails:reportEmailResults,reinspection_reminders:reinspectionReminders,special_event_reminders:specialEventReminders});
+    return res.status(200).json({ok:true,shift_start:shiftStart,shift_end:shiftEnd,incidents:packageIncidents.length,reports:reportCount,training_reports:(training||[]).length,attachments:attachments.length,recipient:"firechief@jaspercity.com",department_report_emails:reportEmailResults,google_drive_uploads:driveUploadResults,reinspection_reminders:reinspectionReminders,special_event_reminders:specialEventReminders});
   } catch(e) {
     console.error("Daily report email error",e);
     if(emailRunId!==null)try {
