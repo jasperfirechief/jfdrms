@@ -13,6 +13,7 @@ const children=(prefix)=>[...new Set(OPTIONS.filter(x=>x.value.startsWith(prefix
 const isExact=value=>byValue.has(value);
 
 window.jfdActionRows=[];
+window.jfdActionRowInitializedForYes=false;
 window.jfdLegacyActionsPending=[];
 window.jfdNoActionReasonPending=false;
 window.jfdAddNerisAction=function(){window.jfdActionRows.push({category:"",subaction:"",detail:"",automatic:false});window.jfdRenderActionControls();};
@@ -23,7 +24,7 @@ window.jfdRenderActionControls=function(){
  const box=$("jfdActionControls");if(!box)return;
  const yes=$("rActionTaken")?.checked===true, no=$("rNoActionTaken")?.checked===true;
  if(yes&&no){$("rNoActionTaken").checked=false;}
- if(!yes)window.jfdActionRows=[];
+ if(!yes){window.jfdActionRows=[];window.jfdActionRowInitializedForYes=false;}else if(!window.jfdActionRows.length&&!window.jfdActionRowInitializedForYes){window.jfdActionRows.push({category:"",subaction:"",detail:"",automatic:false});window.jfdActionRowInitializedForYes=true;}
  const options=(items,selected,placeholder)=>'<option value="">'+esc(placeholder||"Select...")+'</option>'+items.map(v=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(human(v))+'</option>').join("");
  const rows=yes?window.jfdActionRows.map((row,i)=>{
    const childValues=row.category?children(row.category):[];
