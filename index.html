@@ -3625,17 +3625,43 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
     }).join("");
     jfdUpdateConditionalReportSections();jfdSearchableSelects();
   }
+  window.jfdActionRows=window.jfdActionRows||[];
+  window.jfdAddActionRow=function(value=""){
+    window.jfdActionRows.push(value);
+    window.jfdRenderActionControls();
+  };
+  window.jfdRemoveActionRow=function(i){
+    window.jfdActionRows.splice(i,1);
+    window.jfdSelectedNerisActions=window.jfdActionRows.filter(Boolean);
+    window.jfdRenderActionControls();
+  };
   window.jfdRenderActionControls=function(){
-    if(typeof window.jfdRenderNerisActionControls==="function"){window.jfdRenderNerisActionControls();return;}
     const box=$("jfdActionControls");if(!box)return;
     const existing=[...document.querySelectorAll("input[name='rActionsTaken']:checked")].map(x=>x.value);
-    window.jfdSelectedNerisActions=[...new Set([...(window.jfdSelectedNerisActions||[]),...existing])];
+    const selected=[...new Set([...(window.jfdSelectedNerisActions||[]),...existing])];
     const yes=$("rActionTaken")?.checked===true,no=$("rNoActionTaken")?.checked===true;
-    if(yes&&no){if($("rNoActionTaken"))$("rNoActionTaken").checked=false;}
+    if(yes&&no&&$("rNoActionTaken"))$("rNoActionTaken").checked=false;
     const action=$("rActionTaken")?.checked===true,none=$("rNoActionTaken")?.checked===true;
-    box.innerHTML=(action?'<details class="border rounded-xl bg-slate-50"><summary class="cursor-pointer font-bold px-3 py-2 select-none">Select actions taken</summary><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 pt-1">'+window.NERIS_ACTION_TACTICS.map(o=>'<label class="flex items-center gap-2 border rounded-lg p-2 bg-white text-sm"><input type="checkbox" name="rActionsTaken" value="'+esc(o.value)+'" '+(window.jfdSelectedNerisActions.includes(o.value)?'checked':'')+'> '+esc(o.label)+'</label>').join("")+'</div><p class="text-xs text-slate-500 px-3 pb-3">Select only the actions actually taken. No action is automatically selected based on incident type. Additional details belong in the Narrative.</p></details>':"")+
+    if(!action){
+      window.jfdActionRows=[];
+      window.jfdSelectedNerisActions=[];
+    }else{
+      if(!Array.isArray(window.jfdActionRows)||!window.jfdActionRows.length)window.jfdActionRows=selected.length?selected.slice():[""];
+      else if(selected.length)window.jfdActionRows=[...new Set([...window.jfdActionRows.filter(Boolean),...selected])];
+    }
+    const opts=window.NERIS_ACTION_TACTICS||[];
+    box.innerHTML=(action?'<div class="space-y-3">'+
+      window.jfdActionRows.map((v,i)=>'<div class="flex items-end gap-2"><div class="flex-1">'+jfdNerisSelect("rActionSelect_"+i,"NERIS Action "+(i+1),opts,v)+'</div>'+(window.jfdActionRows.length>1?'<button type="button" onclick="jfdRemoveActionRow('+i+')" class="border rounded-lg px-3 py-2 text-sm text-red-700">Remove</button>':"")+'</div>').join("")+
+      '<button type="button" onclick="jfdAddActionRow()" class="border rounded-lg px-3 py-2 text-sm font-semibold">+ Add Another Action</button>'+
+      '<p class="text-xs text-slate-500">Search by typing in the action field. Select only actions actually taken.</p></div>':"")+
       (none?'<div class="grid md:grid-cols-2 gap-3">'+jfdNerisSelect("rNoActionReason","No Action Reason",[{"value":"CANCELLED","label":"Cancelled"},{"value":"STAGED_STANDBY","label":"Staged / Standby"},{"value":"NO_INCIDENT_FOUND","label":"No Incident Found"}])+'</div>':"");
-    box.querySelectorAll("input[name='rActionsTaken']").forEach(el=>el.addEventListener("change",()=>{const values=[...document.querySelectorAll("input[name='rActionsTaken']:checked")].map(x=>x.value);window.jfdSelectedNerisActions=values;}));
+    box.querySelectorAll("select[id^='rActionSelect_']").forEach(el=>el.addEventListener("change",()=>{
+      const idx=Number(el.id.split("_").pop());
+      window.jfdActionRows[idx]=el.value;
+      window.jfdSelectedNerisActions=window.jfdActionRows.filter(Boolean);
+    }));
+    window.jfdSelectedNerisActions=(window.jfdActionRows||[]).filter(Boolean);
+    window.jfdSearchableSelects?.();
   };
   window.jfdAddAid=function(kind){(window.jfdAids[kind]||(window.jfdAids[kind]=[])).push({direction:"",type:"",agency:""});jfdRenderAids();};
   window.jfdRemoveAid=function(kind,i){window.jfdAids[kind].splice(i,1);jfdRenderAids();};
