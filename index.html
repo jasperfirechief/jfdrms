@@ -2281,7 +2281,7 @@ async function openIncidentDrafts(id){
     const i=r.data,d=(r.data.incident_details||{})[0]||r.data.incident_details||{},reports=Array.isArray(i.reports)?i.reports:[],drafts=reports.filter(x=>String(x?.status||"draft")==="draft");
     const modal=ensureReportModal();modal.dataset.incidentId=String(d.incident_id||id);modal.dataset.cad=String(i.cad||"");modal.dataset.standalone="";modal.dataset.reportId="";modal.classList.remove("hiddenx");
     $("reportChooser").classList.remove("hiddenx");$("incidentReportForm").classList.add("hiddenx");$("reportModalChrome")?.classList.remove("hiddenx");$("reportFormClose")?.classList.add("hiddenx");
-    if(["awaiting_neris","complete"].includes(String(d.status||""))){
+    if(["awaiting_neris","complete"].includes(String(d.status||""))&&!drafts.length){
       closeReportModal();
       return alert("This incident has been finished. Reports are available only to administrators.");
     }
