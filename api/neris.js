@@ -248,7 +248,14 @@ export default async function handler(req, res) {
       if (!verify.ok) throw new Error("Unable to verify the incident report.");
       incidentRow = (await verify.json() || [])[0];
       const report = (incidentRow?.reports || []).find(x => String(x?.report_id || "") === String(body.report_id));
-      if (!report || report.status !== "ready_for_neris" || String(report.report_type || "").startsWith("pcr_")) throw new Error("Only an incident report awaiting NERIS review can be submitted by this account.");
+      const isPcr = String(report?.report_type || "").startsWith("pcr_");
+      const pcrPrimaryType = String(report?.data?.rPrimaryIncidentType || (Array.isArray(report?.data?.incident_types) ? report.data.incident_types[0] : "") || "");
+      const isMedicalPcr = isPcr && pcrPrimaryType.startsWith("MEDICAL|");
+      if (!report || report.status !== "ready_for_neris" || (isPcr && !isMedicalPcr)) {
+        throw new Error(isPcr && !isMedicalPcr
+          ? "This Patient Care Report is not classified as a medical incident. It is for department records only and cannot be submitted to NERIS."
+          : "Only a finished NERIS-eligible report awaiting review can be submitted by this account.");
+      }
       const detailsResponse = await fetch(SUPABASE_URL + "/rest/v1/incident_details?select=incident_id&cad=eq." + encodeURIComponent(body.cad), { headers:access.headers });
       if (!detailsResponse.ok) throw new Error("Unable to verify the incident detail record.");
       const detail = (await detailsResponse.json() || [])[0];
