@@ -4089,8 +4089,24 @@ window.jfdCancelEnRoute=async function(payload){
 };
 window.jfdFinishSandboxReport=async function(r){
  const child=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow;
- const invalidTimes=child?.jfdSandboxInvalidTimes?child.jfdSandboxInvalidTimes():[];
- if(invalidTimes.length)throw new Error("Entered times must use 24-hour HH:MM format: "+invalidTimes.map(x=>x.id+" ("+x.value+")").join(", "));
+ let invalidTimes=child?.jfdSandboxInvalidTimes?child.jfdSandboxInvalidTimes():[];
+ // Accept both HH:MM and compact 24-hour HHMM entries (for example, 0436).
+ // Normalize compact values in the report form before collecting/saving its data.
+ if(invalidTimes.length&&child?.document){
+   for(const item of invalidTimes){
+     const raw=String(item?.value||"").trim(),match=raw.match(/^(\d{2})(\d{2})$/);
+     if(!match)continue;
+     const hour=Number(match[1]),minute=Number(match[2]);
+     if(hour>23||minute>59)continue;
+     const field=child.document.getElementById(String(item.id||""));
+     if(!field)continue;
+     field.value=match[1]+":"+match[2];
+     field.dispatchEvent(new child.Event("input",{bubbles:true}));
+     field.dispatchEvent(new child.Event("change",{bubbles:true}));
+   }
+   invalidTimes=child.jfdSandboxInvalidTimes?child.jfdSandboxInvalidTimes():invalidTimes;
+ }
+ if(invalidTimes.length)throw new Error("Entered times must use 24-hour HH:MM or HHMM format: "+invalidTimes.map(x=>x.id+" ("+x.value+")").join(", "));
  const ctx=window.jfdSandboxIncidentContext();
  if(!ctx.cad||!ctx.incidentId)throw new Error("Attach this report to an incident before finishing it.");
  const saved=await window.jfdSaveSandboxDraft(r);
