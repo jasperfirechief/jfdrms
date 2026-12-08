@@ -3315,8 +3315,9 @@ async function loadIncidents(){
     const hasUnfinishedReports=draftReports.length>0;
     const locked=!hasUnfinishedReports&&["awaiting_neris","complete"].includes(incidentStatus);
     const cancelledEnRoute=reports.some(x=>x?.report_type==="cancelled_en_route");
-    const status=hasUnfinishedReports?"draft":(locked?"finished":(cancelledEnRoute?"cancelled en route":(reportCount?"draft":"received")));
-    const statusClass=locked?"bg-red-100 text-red-800":"bg-emerald-100 text-emerald-800";
+    const submittedReports=reports.filter(x=>x?.status==="submitted_to_neris").length;
+    const status=submittedReports?(hasUnfinishedReports?"submitted to NERIS · "+draftReports.length+" draft"+(draftReports.length===1?"":"s"):"submitted to NERIS"):(hasUnfinishedReports?"draft":(locked?"finished":(cancelledEnRoute?"cancelled en route":(reportCount?"draft":"received"))));
+    const statusClass=locked?"bg-red-100 text-red-800":submittedReports?"bg-emerald-100 text-emerald-800":hasUnfinishedReports?"bg-amber-100 text-amber-800":"bg-emerald-100 text-emerald-800";
     const narrative=(d.narrative||"").replace(/(^|\\n)DATE:\\s*[^\\n]*(\\n|$)/i,"$1").replace(/(^|\\n)TIME:\\s*[^\\n]*(\\n|$)/i,"$1").trim();
      const alertLocation=i.active911_raw?.alert?.normalized_message||{};const detailAddress=String(alertLocation.details||"").match(/\b\d{1,6}\s+[A-Za-z0-9.'-]+(?:\s+[A-Za-z0-9.'-]+){0,5}\s+(?:Road|Rd|Street|St|Avenue|Ave|Drive|Dr|Lane|Ln|Boulevard|Blvd|Highway|Hwy|Court|Ct|Circle|Cir|Way|Trail|Trl|Parkway|Pkwy)\b/i)?.[0]||"";const navLocation=[alertLocation.map_address,alertLocation.address,detailAddress,alertLocation.cross_street,i.location].map(v=>String(v||"").trim()).find(Boolean)||"";
     const reportButton=locked?"":draftReports.length?'<button type="button" class="scene-action scene-primary px-3 py-2 rounded-lg text-sm font-bold" onclick="openIncidentDrafts('+JSON.stringify(d.incident_id||"")+')">Open Drafts</button>':'<button type="button" class="scene-action scene-primary px-3 py-2 rounded-lg text-sm font-bold" onclick="createIncidentReport('+JSON.stringify(d.incident_id||"")+')">Create Report</button>';
