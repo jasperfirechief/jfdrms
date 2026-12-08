@@ -3081,7 +3081,7 @@ async function saveReportDraft(kind,silent=false){
     const check=await db.from("incidents").select("reports").eq("cad",m.dataset.cad||"").maybeSingle();
     if(check.error)throw new Error("The report save was sent but could not be verified: "+check.error.message);
     const savedReports=Array.isArray(check.data?.reports)?check.data.reports:[],savedReport=savedReports.find(x=>String(x?.report_id||"")===String(report.report_id));
-    if(!savedReport||savedReport.data?.completedAt!==data.completedAt)throw new Error("The report edit did not persist correctly. The save was not confirmed; reopen the report and try again.");
+    if(!savedReport||savedReport.data?.completedAt!==data.completedAt)throw new Error("The report edit did not persist correctly. The save was not confirmed; reopen the report and try again.");if(!silent&&window.jfdReportEditSession){window.jfdReportEditSession.reportId=String(report.report_id);window.jfdReportEditSession.original=jfdCloneReportValue(savedReport);window.jfdReportEditSession.existed=true;}
     if(kind==="pcr"){
       if(!Array.isArray(savedReport.data?.patients))throw new Error("The PCR was saved, but its patient list was not retained. Please try saving again.");
       if(JSON.stringify(savedReport.data.patients)!==JSON.stringify(data.patients||[]))throw new Error("The PCR patient edits did not persist exactly. Please reopen the PCR and try saving again.");
@@ -3097,7 +3097,7 @@ async function saveReportDraft(kind,silent=false){
       if(ins.data?.report_id)m.dataset.reportId=String(ins.data.report_id);
     }
   }
-  if(!silent){if(window.jfdReportEditSession){window.jfdReportEditSession.reportId=String(report.report_id);window.jfdReportEditSession.original=jfdCloneReportValue(report);window.jfdReportEditSession.existed=true;}alert(editingId?"Draft updated.":"Draft saved.");}
+  if(!silent){if(window.jfdReportEditSession){window.jfdReportEditSession.reportId=String(report.report_id);if(!incidentId)window.jfdReportEditSession.original=jfdCloneReportValue(report);window.jfdReportEditSession.existed=true;}alert(editingId?"Draft updated.":"Draft saved.");}
   // Refreshing the incident list is secondary to persistence. A refresh failure must
   // not turn a verified database save into a reported patient-save failure.
   if(incidentId){try{await loadIncidents()}catch(refreshError){console.warn("Draft saved, but incident list refresh failed",refreshError)}}
