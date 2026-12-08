@@ -1324,6 +1324,7 @@ window.adminSubmitReport=async function(cad,idx){
   const incident=await db.from("incidents").select("*").eq("cad",cad).maybeSingle();if(incident.error||!incident.data)return alert(incident.error?.message||"Incident not found.");const incidentData=incident.data;
   if(!incidentData)return alert("Incident not found.");
   const reports=Array.isArray(incidentData.reports)?incidentData.reports:[],rep=reports[idx];if(!rep)return alert("Report not found.");
+  if(String(rep.report_type||"").startsWith("pcr_")&&!jfdPcrIsMedical(rep))return alert("This Patient Care Report is classified as non-medical. It is retained for department records only and cannot be sent to NERIS.");
   if(!jfdReportNeedsNeris(rep))return alert("This report is not a finished, unsubmitted NERIS report. Drafts and reports already accepted by NERIS cannot be submitted.");
   const actionData=rep.data||{};
   const allowedActions=new Set((window.NERIS_ACTION_TACTICS||[]).map(x=>x.value));
@@ -1345,7 +1346,9 @@ window.adminSubmitReport=async function(cad,idx){
   if(!confirm("Validation passed. Submit this report to NERIS?"))return;
 
   const allReportData=reports.map(x=>x?.data||{});
-  const merged={...Object.assign({},...allReportData),...(details.data||{}),...rep.data,rCad:cad,patients:allReportData.flatMap(x=>Array.isArray(x.patients)?x.patients:[]),responding_apparatus:allReportData.flatMap(x=>Array.isArray(x.responding_apparatus)?x.responding_apparatus:[])};
+  const nonPcrReportData=reports.filter(x=>!String(x?.report_type||"").startsWith("pcr_")).map(x=>x?.data||{});
+  const medicalPcrData=String(rep.report_type||"").startsWith("pcr_")&&jfdPcrIsMedical(rep)?reports.filter(jfdPcrIsMedical).map(x=>x?.data||{}):[];
+  const merged={...Object.assign({},...nonPcrReportData,...medicalPcrData),...(details.data||{}),...rep.data,rCad:cad,patients:medicalPcrData.flatMap(x=>Array.isArray(x.patients)?x.patients:[]),responding_apparatus:allReportData.flatMap(x=>Array.isArray(x.responding_apparatus)?x.responding_apparatus:[])};
   // This is the only client path authorized to submit to live NERIS.
   const result=await submitReportToNeris(merged,details.data?.incident_id||null,true,rep.report_id,cad);
   if(!result.ok)return alert(result.error);
@@ -2533,8 +2536,9 @@ async function fetchAllIncidentsForReports(){
   return rows;
 }
 function reportTypeLabel(rep){return rep?.report_type==="cancelled_en_route"?"Cancelled En Route":rep?.data?.rUnifiedIncidentReport?"Incident Report":String(rep?.report_type||"").startsWith("pcr_")?"Patient Care Report":"Fire Incident Report";}
-function jfdReportNeedsNeris(rep){return !!rep&&rep.report_type!=="cancelled_en_route"&&rep.status!=="submitted_to_neris"&&rep.status!=="neris_deleted"&&(rep.status==="ready_for_neris"||((rep.status==="complete"||rep.status==="completed"||(rep.status==="draft"&&!!rep.finished_at))));}
-function reportStatusLabel(status){return ({draft:"Draft",complete:"Finished — not yet accepted by NERIS",ready_for_neris:"Awaiting NERIS Submission",submitted_to_neris:"Completed — accepted by NERIS",neris_deleted:"Deleted from NERIS"}[status]||humanReportKey(status||"Saved"));}
+function jfdPcrIsMedical(rep){if(!String(rep?.report_type||"").startsWith("pcr_"))return false;const d=rep?.data||{};const primary=String(d.rPrimaryIncidentType||(Array.isArray(d.incident_types)?d.incident_types[0]:"")||"").trim();return primary.startsWith("MEDICAL|");}
+function jfdReportNeedsNeris(rep){if(!rep||rep.report_type==="cancelled_en_route"||rep.status==="submitted_to_neris"||rep.status==="neris_deleted")return false;if(String(rep.report_type||"").startsWith("pcr_")&&!jfdPcrIsMedical(rep))return false;return rep.status==="ready_for_neris"||((rep.status==="complete"||rep.status==="completed"||(rep.status==="draft"&&!!rep.finished_at)));}
+function reportStatusLabel(status){return ({draft:"Draft",complete:"Finished — not yet accepted by NERIS",completed_department_only:"Completed — department records only",ready_for_neris:"Awaiting NERIS Submission",submitted_to_neris:"Completed — accepted by NERIS",neris_deleted:"Deleted from NERIS"}[status]||humanReportKey(status||"Saved"));}
 function reportsHome(){
  const rows=window._jfdReportRows||[],c={draft:0,fire:0,pcr:0,ready_for_neris:0,submitted_to_neris:0,neris_deleted:0},readyIncidentCads=new Set();
  if(profile?.app_role==="clerk"){
@@ -3095,18 +3099,21 @@ async function validateAndFinishReport(kind){
     }
     const existing=await db.from("incidents").select("reports").eq("cad",m.dataset.cad||"").maybeSingle();if(existing.error)throw new Error(existing.error.message);
     const reports=Array.isArray(existing.data?.reports)?existing.data.reports:[];
-    const validation=await validateIncidentForNeris(kind,data,incidentId,m.dataset.cad||"");
+    const reportType=kind==="fire"?"fire_neris_v2":"pcr_neris_v2";
+    const nerisEligible=kind==="fire"||String(data.rPrimaryIncidentType||"").startsWith("MEDICAL|");
+    const validation=nerisEligible?await validateIncidentForNeris(kind,data,incidentId,m.dataset.cad||""):{ok:true,errors:[],warnings:[],department_only:true};
     if(!validation.ok)return alert("This report is not ready for NERIS Review. Complete only the information NERIS requires for this incident:\n\n"+(validation.errors||[]).join("\n"));
     delete data.validationAcknowledgements;
-    const editingId=String(m?.dataset.reportId||"").trim(),report={report_id:editingId||crypto.randomUUID(),report_type:kind==="fire"?"fire_neris_v2":"pcr_neris_v2",status:"ready_for_neris",data,updated_at:new Date().toISOString(),created_by:me?.id||null,completed_by:completedByName,completed_at:data.completedAt,validation};
+    const editingId=String(m?.dataset.reportId||"").trim(),report={report_id:editingId||crypto.randomUUID(),report_type:reportType,status:nerisEligible?"ready_for_neris":"completed_department_only",data,updated_at:new Date().toISOString(),created_by:me?.id||null,completed_by:completedByName,completed_at:data.completedAt,validation};
     const existingIndex=editingId?reports.findIndex(x=>String(x?.report_id||"")===editingId):-1;
     if(editingId&&existingIndex<0)throw new Error("This saved report could not be found. No duplicate was created; reopen the report and try again.");
     if(existingIndex>=0)reports[existingIndex]={...reports[existingIndex],...report};else reports.unshift(report);
     const upd=await db.from("incidents").update({reports,updated_at:new Date().toISOString()}).eq("cad",m.dataset.cad||"").select("cad").maybeSingle();if(upd.error)throw new Error(upd.error.message);if(!upd.data?.cad)throw new Error("The report could not be updated on the incident record.");
     const verify=await db.from("incidents").select("reports").eq("cad",m.dataset.cad||"").maybeSingle();if(verify.error)throw new Error("The finished report could not be verified: "+verify.error.message);
-    const verified=(Array.isArray(verify.data?.reports)?verify.data.reports:[]).find(x=>String(x?.report_id||"")===String(report.report_id));if(!verified||verified.status!=="ready_for_neris"||verified.data?.completedAt!==data.completedAt)throw new Error("The finished report edit did not persist correctly; its status was not confirmed.");
-    const st=await db.from("incident_details").update({status:"awaiting_neris",report_by:me?.id||null}).eq("incident_id",incidentId);if(st.error)throw new Error(st.error.message);
-    alert("Incident validated and sent to the NERIS review queue for an administrator.");closeReportModal();await loadIncidents();if(profile?.app_role==="admin")await renderNerisReviewQueue();
+    const verified=(Array.isArray(verify.data?.reports)?verify.data.reports:[]).find(x=>String(x?.report_id||"")===String(report.report_id));if(!verified||verified.status!==report.status||verified.data?.completedAt!==data.completedAt)throw new Error("The finished report edit did not persist correctly; its status was not confirmed.");
+    const otherNerisReady=reports.some(x=>String(x?.report_id||"")!==String(report.report_id)&&jfdReportNeedsNeris(x));
+    const st=await db.from("incident_details").update({status:nerisEligible||otherNerisReady?"awaiting_neris":"complete",report_by:me?.id||null}).eq("incident_id",incidentId);if(st.error)throw new Error(st.error.message);
+    alert(nerisEligible?"Incident validated and sent to the NERIS review queue for an administrator.":"Patient Care Report completed and saved for department records only. It will not be sent to NERIS.");closeReportModal();await loadIncidents();if(profile?.app_role==="admin")await renderNerisReviewQueue();
   }catch(e){alert(e?.message||String(e))}
 }
 async function finishIncidentWorkflow(){
@@ -3122,20 +3129,23 @@ async function finishIncidentWorkflow(){
   const draftReports=reports.filter(rep=>rep?.report_type!=="cancelled_en_route"&&String(rep?.status||"draft")==="draft");
   if(["awaiting_neris","complete"].includes(String(d.status||""))&&!draftReports.length)return alert("This incident has already been finished.");
   if(!draftReports.length)return alert("There are no unfinished incident reports to finish.");
-  const readiness=await validateIncidentForNeris("general",null,incidentId,cad);
+  const draftNerisReports=draftReports.filter(rep=>!String(rep?.report_type||"").startsWith("pcr_")||jfdPcrIsMedical(rep));
+  const readiness=draftNerisReports.length?await validateIncidentForNeris("general",null,incidentId,cad):{ok:true,errors:[],warnings:[],department_only:true};
   if(!readiness.ok)throw new Error("This incident is not ready for NERIS Review. Complete only the information NERIS requires for this incident:\n\n"+(readiness.errors||[]).join("\n"));
   const finishedAt=new Date().toISOString();
   const finalReports=reports.map(rep=>{
     if(rep?.report_type==="cancelled_en_route"||String(rep?.status||"draft")!=="draft")return rep;
-    return {...rep,status:"ready_for_neris",updated_at:finishedAt,finished_at:finishedAt,validation:readiness};
+    const isNerisReport=!String(rep?.report_type||"").startsWith("pcr_")||jfdPcrIsMedical(rep);
+    return {...rep,status:isNerisReport?"ready_for_neris":"completed_department_only",updated_at:finishedAt,finished_at:finishedAt,validation:isNerisReport?readiness:{ok:true,department_only:true}};
   });
+  const hasNerisReports=finalReports.some(jfdReportNeedsNeris);
   const upd=await db.from("incidents").update({reports:finalReports,updated_at:new Date().toISOString()}).eq("cad",cad);if(upd.error)throw new Error(upd.error.message);
-  const st=await db.from("incident_details").update({status:"awaiting_neris",completed_at:new Date().toISOString(),report_by:me?.id||null}).eq("incident_id",incidentId);if(st.error)throw new Error(st.error.message);
+  const st=await db.from("incident_details").update({status:hasNerisReports?"awaiting_neris":"complete",completed_at:new Date().toISOString(),report_by:me?.id||null}).eq("incident_id",incidentId);if(st.error)throw new Error(st.error.message);
   let packageEmail={ok:false};
   try{packageEmail=await window.emailAllIncidentPdfs(cad);}catch(e){packageEmail={ok:false,error:e?.message||String(e)}}
   closeReportModal();await loadIncidents();await renderReports();
-  if(packageEmail?.ok) alert("Incident finished. The complete incident package was emailed successfully, and all reports are now in the NERIS review queue.");
-  else alert("Incident finished and all reports are in the NERIS review queue, but the incident package email could not be sent. An administrator can email the complete package from Reports.");
+  if(packageEmail?.ok) alert(hasNerisReports?"Incident finished. The complete incident package was emailed successfully. NERIS-eligible reports are in the review queue; non-medical PCRs remain department-only.":"Incident finished and the complete incident package was emailed successfully. Non-medical PCRs are retained for department records only and were not sent to NERIS.");
+  else alert(hasNerisReports?"Incident finished, but the package email could not be sent. NERIS-eligible reports are in the review queue; non-medical PCRs remain department-only. An administrator can email the complete package from Reports.":"Incident finished. Non-medical PCRs remain department-only and were not sent to NERIS. The package email could not be sent; an administrator can email it from Reports.");
  }catch(e){alert(e?.message||String(e))}
 }
 async function getIncidentReportForPdf(cad,reportId){
