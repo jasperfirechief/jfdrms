@@ -552,19 +552,28 @@ async function loadReportAccessCrew(){
   reportAccessCrew=[];
   if(!me||profile?.app_role==="admin"||profile?.app_role==="clerk")return;
   try{
-    const currentPersonnelRow=await db.from("personnel").select("id,active,role").eq("auth_user_id",me.id).eq("active",true).maybeSingle();
-    if(currentPersonnelRow.error)throw currentPersonnelRow.error;
-    const person=currentPersonnelRow.data;
-    if(!person||person.role==="clerk")return;
+    const person=currentPersonnel();
+    if(!person||person.active!==true||person.role==="clerk")return;
     const base=today(),baseDate=new Date(base+"T12:00:00Z");
     const staffingDates=[-1,0,1].map(offset=>{const d=new Date(baseDate);d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10)});
     const staffing=await db.from("daily_staffing").select("staffing_id,staffing_date,shift").in("staffing_date",staffingDates);
     if(staffing.error)throw staffing.error;
     const rows=staffing.data||[];
     if(!rows.length)return;
+    const staffingIds=rows.map(x=>Number(x.staffing_id));
+    const [assignmentResult,eventResult]=await Promise.all([
+      db.from("daily_app_assignments").select("assignment_id,staffing_id,station_id,apparatus_id,daily_personnel_assignments(personnel_id,assignment_role,scheduled_start_time,scheduled_end_time,personnel(id,role,active))").in("staffing_id",staffingIds),
+      db.from("daily_staffing_events").select("staffing_id,event_type,personnel_id,replacement_personnel_id,station_id,apparatus_id,is_full_shift,start_time,end_time,replacement:personnel!daily_staffing_events_replacement_personnel_id_fkey(id,first_name,last_name,role,email)").in("staffing_id",staffingIds).eq("event_type","swap").order("created_at")
+    ]);
+    if(assignmentResult.error)throw assignmentResult.error;
+    if(eventResult.error)throw eventResult.error;
+    const assignmentGroups=new Map(),eventGroups=new Map();
+    for(const row of assignmentResult.data||[]){const key=Number(row.staffing_id);if(!assignmentGroups.has(key))assignmentGroups.set(key,[]);assignmentGroups.get(key).push(row);}
+    for(const row of eventResult.data||[]){const key=Number(row.staffing_id);if(!eventGroups.has(key))eventGroups.set(key,[]);eventGroups.get(key).push(row);}
     const now=Date.now(),matches=[];
     for(const shift of rows){
-      const effective=await getEffectiveStaffingAssignments(Number(shift.staffing_id),"assignment_id,staffing_id,station_id,apparatus_id,daily_personnel_assignments(personnel_id,assignment_role,scheduled_start_time,scheduled_end_time,personnel(id,role,active))");
+      const shiftId=Number(shift.staffing_id);
+      const effective=applyApprovedSwapOverlay(assignmentGroups.get(shiftId)||[],(eventGroups.get(shiftId)||[]).filter(x=>x.replacement?.role!=="clerk"));
       for(const assignment of effective){
         for(const p of assignment.daily_personnel_assignments||[]){
           if(Number(p.personnel_id)!==Number(person.id)||p.personnel?.role==="clerk"||p.personnel?.active===false)continue;
@@ -2394,8 +2403,6 @@ async function openIncidentReportForm(kind,i,d,unitRows=[]){window.jfdSelectedNe
 
 function iDateForReport(v){if(!v)return today();const p=jfdSplitCentralDateTime(v);return p.date||today()}
 async function startIncidentReport(kind){
-  const existingReportId=String($("reportModal")?.dataset.reportId||"").trim();
-  if(!canAccessIncidentReports()&&!existingReportId)return alert("You must be within your scheduled assignment or its two-hour grace period to start a new report.");
   window.currentReportKind=kind;
   $("reportModalChrome")?.classList.add("hiddenx");$("reportFormClose")?.classList.remove("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");
   const cad=$("reportModal").dataset.cad;const id=Number($("reportModal").dataset.incidentId);
@@ -2406,6 +2413,8 @@ async function startIncidentReport(kind){
   const pendingAdditionalType=String($("reportModal").dataset.pendingAdditionalIncidentType||"").trim();
   const usedReportIncidentTypes=(Array.isArray(i?.reports)?i.reports:[]).flatMap(rep=>[rep?.data?.rPrimaryIncidentType,rep?.data?.rSecondaryIncidentType,...(Array.isArray(rep?.data?.incident_types)?rep.data.incident_types:[])]).filter(Boolean).map(String);
   let reportList=Array.isArray(i.reports)?i.reports:[];
+  const existingDraft=reportList.find(rep=>String(rep?.report_id||"")===reportId&&rep?.status==="draft");
+  if(!canAccessIncidentReports()&&!(existingDraft&&String(existingDraft.created_by||"")===String(me?.id||"")))return alert("You must be within your scheduled assignment or resume a draft you created to continue this report.");
   if(!reportId){
     reportId=crypto.randomUUID();
     const draft={report_id:reportId,report_type:kind==="fire"?"fire_neris_v2":"pcr_neris_v2",status:"draft",data:pendingAdditionalType?{rPrimaryIncidentType:pendingAdditionalType}: {},updated_at:new Date().toISOString(),created_by:me?.id||null};
