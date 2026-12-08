@@ -276,7 +276,7 @@ window.rmsLoginImpl=async function(e){
   }
 };
 const supabaseReady=ensureSupabaseClient();
-let me=null,profile=null,personnel=[],stations=[],apparatus=[],crew=[],activeTab="home",loginInProgress=false,starting=false;
+let me=null,profile=null,personnel=[],stations=[],apparatus=[],crew=[],reportAccessCrew=[],activeTab="home",loginInProgress=false,starting=false;
 const JFD_TIME_ZONE="America/Chicago";
 const JFD_CENTRAL_PARTS=new Intl.DateTimeFormat("en-US",{timeZone:JFD_TIME_ZONE,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
 const jfdParseDateValue=v=>{if(v instanceof Date)return v;let s=String(v??"").trim();if(!s)return new Date(NaN);if(/^\d{4}-\d{2}-\d{2}\s/.test(s))s=s.replace(/\s+/,"T");s=s.replace(/([+-]\d{2})$/,"$1:00");return new Date(s)};
@@ -542,6 +542,59 @@ function canViewAllApparatusChecks(){return profile?.app_role==="admin"||(profil
 function canPerformApparatusChecks(){return profile?.app_role==="admin"||(profile?.app_role==="officer"&&crew.length>0)||crew.some(x=>String(x.assignment_role||"").trim().toLowerCase()==="driver")}
 function canManageApparatusChecklist(){return profile?.app_role==="admin"||profile?.app_role==="officer"}
 function canOps(){return profile?.app_role==="admin"||crew.length>0}
+function reportAccessClockMinutes(value){
+  const t=jfdParseTime24(value);
+  if(!t)return null;
+  const parts=t.split(":").map(Number);
+  return parts[0]*60+parts[1];
+}
+async function loadReportAccessCrew(){
+  reportAccessCrew=[];
+  if(!me||profile?.app_role==="admin"||profile?.app_role==="clerk")return;
+  try{
+    const currentPersonnelRow=await db.from("personnel").select("id,active,role").eq("auth_user_id",me.id).eq("active",true).maybeSingle();
+    if(currentPersonnelRow.error)throw currentPersonnelRow.error;
+    const person=currentPersonnelRow.data;
+    if(!person||person.role==="clerk")return;
+    const base=today(),baseDate=new Date(base+"T12:00:00Z");
+    const staffingDates=[-1,0,1].map(offset=>{const d=new Date(baseDate);d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10)});
+    const staffing=await db.from("daily_staffing").select("staffing_id,staffing_date,shift").in("staffing_date",staffingDates);
+    if(staffing.error)throw staffing.error;
+    const rows=staffing.data||[];
+    if(!rows.length)return;
+    const now=Date.now(),matches=[];
+    for(const shift of rows){
+      const effective=await getEffectiveStaffingAssignments(Number(shift.staffing_id),"assignment_id,staffing_id,station_id,apparatus_id,daily_personnel_assignments(personnel_id,assignment_role,scheduled_start_time,scheduled_end_time,personnel(id,role,active))");
+      for(const assignment of effective){
+        for(const p of assignment.daily_personnel_assignments||[]){
+          if(Number(p.personnel_id)!==Number(person.id)||p.personnel?.role==="clerk"||p.personnel?.active===false)continue;
+          const startValue=p.scheduled_start_time||"07:00";
+          const endValue=p.scheduled_end_time||"07:00";
+          const startClock=reportAccessClockMinutes(startValue);
+          const endClock=reportAccessClockMinutes(endValue);
+          if(startClock===null||endClock===null)continue;
+          const startDate=String(shift.staffing_date||"");
+          let endDate=startDate;
+          if(endClock<=startClock){const d=new Date(startDate+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+1);endDate=d.toISOString().slice(0,10);}
+          const startIso=jfdCentralIso(startDate+"T"+String(startValue).slice(0,5));
+          const endIso=jfdCentralIso(endDate+"T"+String(endValue).slice(0,5));
+          if(!startIso||!endIso)continue;
+          const startMs=Date.parse(startIso),endMs=Date.parse(endIso);
+          if(now>=startMs-2*60*60*1000&&now<=endMs+2*60*60*1000){
+            matches.push({...p,apparatus_id:Number(assignment.apparatus_id),staffing_id:Number(shift.staffing_id),staffing_date:startDate,scheduled_start_iso:startIso,scheduled_end_iso:endIso});
+          }
+        }
+      }
+    }
+    reportAccessCrew=matches;
+  }catch(error){
+    console.warn("Unable to resolve report access grace period from Daily Staffing",error);
+    reportAccessCrew=[];
+  }
+}
+function canAccessIncidentReports(){
+  return profile?.app_role==="admin"||reportAccessCrew.length>0;
+}
 function operationalPersonnel(){return (personnel||[]).filter(p=>p.role!=="clerk"&&p.app_role!=="clerk"&&p.active!==false)}
 function currentPersonnel(){return personnel.find(p=>p.auth_user_id===me?.id)||null}
 function canInspect(){return profile?.app_role==="admin"||(currentPersonnel()?.is_inspector===true&&crew.length>0)}
@@ -555,7 +608,7 @@ async function openAdminStaffingReport(staffingId){if(profile?.app_role!=="admin
 async function loadAdminDatabaseUsage(){if(profile?.app_role!=="admin")return;const used=$("adminDatabaseUsageUsed"),remaining=$("adminDatabaseUsageRemaining"),percent=$("adminDatabaseUsagePercent"),pie=$("adminDatabaseUsagePie"),updated=$("adminDatabaseUsageUpdated");if(used)used.textContent="Loading…";try{await ensureSupabaseClient();const{data,error}=await db.rpc("get_admin_storage_usage");if(error)throw error;const bytes=Number(data?.database_bytes||0),limit=500*1024*1024,ratio=Math.max(0,Math.min(1,bytes/limit)),pct=ratio*100,mb=bytes/1024/1024,remain=Math.max(0,limit-bytes)/1024/1024;if(used)used.textContent=mb.toFixed(2)+" MB";if(remaining)remaining.textContent=remain.toFixed(2)+" MB";if(percent)percent.textContent=pct.toFixed(1)+"%";if(pie)pie.style.background="conic-gradient(#dc2626 "+(ratio*360)+"deg,#e5e7eb "+(ratio*360)+"deg 360deg)";if(updated)updated.textContent="Updated "+new Date(data?.measured_at||Date.now()).toLocaleString();}catch(e){if(used)used.textContent="Unable to load";if(updated)updated.textContent="Storage measurement failed: "+(e?.message||e);}}
 function adminOpenSection(id){if(profile?.app_role!=="admin")return;$("adminNerisQueue")?.classList.add("hiddenx");const ids=["adminReportArchive","adminDatabaseUsagePanel","adminTrainingHoursPanel","adminStaffingReportsPanel","adminStationsSection","adminApparatusSection","adminPersonnelSection","adminApparatusChecklistSection","adminInspectionChecklistSection","adminCallAnalysisPanel","adminHydrantReports","adminTestEmailPanel"];if(!ids.includes(id))return;const adminRoot=$("t-admin");const adminHeader=adminRoot?.firstElementChild;const el=$(id);if(el&&adminHeader)adminHeader.after(el);$("adminSectionCards")?.classList.add("hiddenx");ids.forEach(key=>$(key)?.classList.toggle("hiddenx",key!==id));$("adminBackToCards")?.classList.remove("hiddenx");if(id==="adminDatabaseUsagePanel")loadAdminDatabaseUsage();if(el){window.scrollTo({top:0,left:0,behavior:"instant"});el.classList.add("ring-2","ring-red-300");setTimeout(()=>el.classList.remove("ring-2","ring-red-300"),1200)}}
 function adminShowSectionCards(){if(profile?.app_role!=="admin")return;$("adminNerisQueue")?.classList.remove("hiddenx");["adminReportArchive","adminDatabaseUsagePanel","adminTrainingHoursPanel","adminStaffingReportsPanel","adminStationsSection","adminApparatusSection","adminPersonnelSection","adminApparatusChecklistSection","adminInspectionChecklistSection","adminCallAnalysisPanel","adminHydrantReports","adminTestEmailPanel"].forEach(id=>$(id)?.classList.add("hiddenx"));$("adminSectionCards")?.classList.remove("hiddenx");$("adminBackToCards")?.classList.add("hiddenx")}
-function tab(t){if(profile?.app_role==="clerk"&&!["staffing","reports"].includes(t)){alert("Clerk access is limited to the staffing calendar and incident reports.");return}if(t==="admin"&&profile?.app_role!=="admin"){alert("Administration is available only to administrators.");return}if(t==="reports"&&!["admin","officer","clerk"].includes(String(profile?.app_role||""))){alert("Reports are available to officers, administrators, and Clerks.");return}if(t==="incidents"&&!canOps()){alert("Incidents are available only to on-duty personnel and administrators.");return}if(t==="inspections"&&!canInspect()){alert("Only administrators and on-duty inspectors can access inspections.");return}if(t==="hydrants"&&!(profile?.app_role==="admin"||(["officer","firefighter","part_time_firefighter"].includes(String(profile?.app_role||""))&&crew.length>0))){alert("Hydrants are available to administrators and on-duty officers and firefighters.");return}if(["daily-staffing","personnel-changes","shift-swaps"].includes(t)&&!canStaff()){alert("Officer or administrator access required.");return}if(t==="staffing"){$("staffingActionCards")?.classList.toggle("hiddenx",!canStaff());$("staffCalendarDetails").innerHTML="";}activeTab=t;document.querySelectorAll("main>section").forEach(s=>s.classList.add("hiddenx"));$("t-"+t).classList.remove("hiddenx");document.querySelectorAll(".admin-only-panel").forEach(p=>{p.classList.toggle("hiddenx",t!=="admin");p.style.setProperty("display",t==="admin"?"":"none","important")});document.querySelectorAll(".navbtn").forEach(b=>b.classList.remove("active"));$("n-"+t)?.classList.add("active");if(t==="staffing"){renderStaffCalendar();}if(t==="daily-staffing"){$("staffingManagement")?.classList.remove("hiddenx");const date=$("staffDate")?.value||localStorage.getItem("jfd_staff_date")||today(),shift=staffShiftForDate(date);if($("staffDate"))$("staffDate").value=date;if($("staffShift"))$("staffShift").value=shift;loadStaffing({date,shift});}if(t==="personnel-changes"){$("staffingActivityEditor")?.classList.remove("hiddenx");const date=localStorage.getItem("jfd_staff_date")||today(),shift=localStorage.getItem("jfd_staff_shift")||staffShiftForDate(date);if($("staffEventPageDate")&&!$("staffEventPageDate").value)$("staffEventPageDate").value=date;if($("staffEventPageShift"))$("staffEventPageShift").value=shift;loadPersonnelChangesPage();}if(t==="shift-swaps"){window.jfdSwapWorkflowRender?.();}if(t==="home")window.jfdSwapWorkflowRefresh?.();if(t==="hydrants")window.jfdHydrantTabEntered?.();if(t==="preplans")window.jfdPreplansEnter?.();if(t==="incidents")loadIncidents();if(t==="reports")renderReports();if(t==="inspections")loadInspections();if(t==="checks")renderChecks();if(t==="admin"){const pd=document.getElementById("adminPackageDate");if(pd&&!pd.value){pd.value=new Date().toLocaleDateString("en-CA",{timeZone:"America/Chicago"});updateAdminPackageShift();}initAdminHydrantReportDates();document.querySelectorAll(".admin-only-panel").forEach(p=>{p.classList.remove("hiddenx");p.style.setProperty("display","","important")});adminShowSectionCards();renderAdmin()}}
+function tab(t){if(profile?.app_role==="clerk"&&!["staffing","reports"].includes(t)){alert("Clerk access is limited to the staffing calendar and incident reports.");return}if(t==="admin"&&profile?.app_role!=="admin"){alert("Administration is available only to administrators.");return}if(t==="reports"&&!["admin","officer","clerk"].includes(String(profile?.app_role||""))){alert("Reports are available to officers, administrators, and Clerks.");return}if(t==="incidents"&&!canAccessIncidentReports()){alert("Incident reports are available to currently assigned personnel, including the two-hour shift grace period, and administrators.");return}if(t==="inspections"&&!canInspect()){alert("Only administrators and on-duty inspectors can access inspections.");return}if(t==="hydrants"&&!(profile?.app_role==="admin"||(["officer","firefighter","part_time_firefighter"].includes(String(profile?.app_role||""))&&crew.length>0))){alert("Hydrants are available to administrators and on-duty officers and firefighters.");return}if(["daily-staffing","personnel-changes","shift-swaps"].includes(t)&&!canStaff()){alert("Officer or administrator access required.");return}if(t==="staffing"){$("staffingActionCards")?.classList.toggle("hiddenx",!canStaff());$("staffCalendarDetails").innerHTML="";}activeTab=t;document.querySelectorAll("main>section").forEach(s=>s.classList.add("hiddenx"));$("t-"+t).classList.remove("hiddenx");document.querySelectorAll(".admin-only-panel").forEach(p=>{p.classList.toggle("hiddenx",t!=="admin");p.style.setProperty("display",t==="admin"?"":"none","important")});document.querySelectorAll(".navbtn").forEach(b=>b.classList.remove("active"));$("n-"+t)?.classList.add("active");if(t==="staffing"){renderStaffCalendar();}if(t==="daily-staffing"){$("staffingManagement")?.classList.remove("hiddenx");const date=$("staffDate")?.value||localStorage.getItem("jfd_staff_date")||today(),shift=staffShiftForDate(date);if($("staffDate"))$("staffDate").value=date;if($("staffShift"))$("staffShift").value=shift;loadStaffing({date,shift});}if(t==="personnel-changes"){$("staffingActivityEditor")?.classList.remove("hiddenx");const date=localStorage.getItem("jfd_staff_date")||today(),shift=localStorage.getItem("jfd_staff_shift")||staffShiftForDate(date);if($("staffEventPageDate")&&!$("staffEventPageDate").value)$("staffEventPageDate").value=date;if($("staffEventPageShift"))$("staffEventPageShift").value=shift;loadPersonnelChangesPage();}if(t==="shift-swaps"){window.jfdSwapWorkflowRender?.();}if(t==="home")window.jfdSwapWorkflowRefresh?.();if(t==="hydrants")window.jfdHydrantTabEntered?.();if(t==="preplans")window.jfdPreplansEnter?.();if(t==="incidents")loadIncidents();if(t==="reports")renderReports();if(t==="inspections")loadInspections();if(t==="checks")renderChecks();if(t==="admin"){const pd=document.getElementById("adminPackageDate");if(pd&&!pd.value){pd.value=new Date().toLocaleDateString("en-CA",{timeZone:"America/Chicago"});updateAdminPackageShift();}initAdminHydrantReportDates();document.querySelectorAll(".admin-only-panel").forEach(p=>{p.classList.remove("hiddenx");p.style.setProperty("display","","important")});adminShowSectionCards();renderAdmin()}}
 async function boot(){if(loginInProgress||starting||me)return;try{await supabaseReady;let session=null,lastError=null;try{const raw=sessionStorage.getItem("rmsAuthSession");if(raw){const saved=JSON.parse(raw);sessionStorage.removeItem("rmsAuthSession");const restored=await db.auth.setSession({access_token:saved.access_token,refresh_token:saved.refresh_token});if(restored.error)lastError=restored.error;session=restored.data?.session||null}}catch(e){lastError=e}for(let attempt=0;attempt<6&&!session;attempt++){const g=await db.auth.getSession();if(g.error)lastError=g.error;session=g.data?.session||null;if(!session)await new Promise(r=>setTimeout(r,300))}if(!session){const rr=await db.auth.refreshSession();if(rr.error)lastError=rr.error;session=rr.data?.session||null}if(session&&!me){await start(session.user)}else if(!me&&!loginInProgress){$("login").classList.remove("hiddenx");$("loginError").textContent=lastError?"Unable to restore sign-in session: "+lastError.message:"Your sign-in session was not restored. Please sign in again."}}catch(err){console.error("RMS auth bootstrap error",err);if(!me&&!loginInProgress){$("loginError").textContent="Unable to initialize sign-in: "+(err?.message||"Unknown error");$("login").classList.remove("hiddenx")}}}
 window.rmsBoot=boot;
 const JFD_SESSION_GUARD_KEY="jfdRmsSessionGuardV1";
@@ -662,7 +715,7 @@ window.rmsLogout=async function(){
   if(signoutButton){signoutButton.disabled=false;signoutButton.textContent="Sign out";}
 };
 function jfdCanViewTestAccounts(){return String(me?.id||"")==="dc3382ac-a95e-4889-b9e7-a1d5e092e1ab";}
-async function refresh(){if(profile?.app_role==="clerk"){personnel=[];stations=[];apparatus=[];crew=[];document.querySelectorAll(".navbtn").forEach(x=>x.classList.add("hiddenx"));$("n-staffing")?.classList.remove("hiddenx");$("n-reports")?.classList.remove("hiddenx");$("staffingActionCards")?.classList.add("hiddenx");$("staffStationCards")?.classList.add("hiddenx");await Promise.all([renderReports(),renderStaffCalendar()]);return;}let personnelQuery=db.from("personnel").select("*").eq("active",true).order("last_name");if(!jfdCanViewTestAccounts())personnelQuery=personnelQuery.not("email","in",'("ff@test.com","officer@test.com")');const [p,s,a]=await Promise.all([personnelQuery,db.from("stations").select("*").eq("active",true).order("station_id"),db.from("apparatus").select("*").eq("active",true).order("apparatus_id")]);personnel=p.data||[];stations=s.data||[];apparatus=a.data||[];renderStaffingEventOptions();$("staffingActionCards")?.classList.toggle("hiddenx",!canStaff());await loadCrew();renderHome();window.jfdSwapWorkflowInit?.();renderApparatus();renderPersonnel();renderAdmin();$("staffStationCards")?.classList.toggle("hiddenx",!canStaff());$("n-hydrants")?.classList.toggle("hiddenx",!(profile?.app_role==="admin"||(crew.length>0&&["officer","firefighter","part_time_firefighter"].includes(String(profile?.app_role||"")))));$("n-inspections")?.classList.toggle("hiddenx",!canInspect());$("n-reports")?.classList.toggle("hiddenx",!["admin","officer"].includes(String(profile?.app_role||"")));$("n-admin")?.classList.toggle("hiddenx",profile?.app_role!=="admin");if(profile?.app_role!=="admin"&&activeTab==="admin")tab("home");await renderStaffCalendar()}
+async function refresh(){if(profile?.app_role==="clerk"){personnel=[];stations=[];apparatus=[];crew=[];reportAccessCrew=[];document.querySelectorAll(".navbtn").forEach(x=>x.classList.add("hiddenx"));$("n-staffing")?.classList.remove("hiddenx");$("n-reports")?.classList.remove("hiddenx");$("staffingActionCards")?.classList.add("hiddenx");$("staffStationCards")?.classList.add("hiddenx");await Promise.all([renderReports(),renderStaffCalendar()]);return;}let personnelQuery=db.from("personnel").select("*").eq("active",true).order("last_name");if(!jfdCanViewTestAccounts())personnelQuery=personnelQuery.not("email","in",'("ff@test.com","officer@test.com")');const [p,s,a]=await Promise.all([personnelQuery,db.from("stations").select("*").eq("active",true).order("station_id"),db.from("apparatus").select("*").eq("active",true).order("apparatus_id")]);personnel=p.data||[];stations=s.data||[];apparatus=a.data||[];renderStaffingEventOptions();$("staffingActionCards")?.classList.toggle("hiddenx",!canStaff());await loadCrew();await loadReportAccessCrew();renderHome();window.jfdSwapWorkflowInit?.();renderApparatus();renderPersonnel();renderAdmin();$("staffStationCards")?.classList.toggle("hiddenx",!canStaff());$("n-hydrants")?.classList.toggle("hiddenx",!(profile?.app_role==="admin"||(crew.length>0&&["officer","firefighter","part_time_firefighter"].includes(String(profile?.app_role||"")))));$("n-inspections")?.classList.toggle("hiddenx",!canInspect());$("n-reports")?.classList.toggle("hiddenx",!["admin","officer"].includes(String(profile?.app_role||"")));$("n-admin")?.classList.toggle("hiddenx",profile?.app_role!=="admin");if(profile?.app_role!=="admin"&&activeTab==="admin")tab("home");await renderStaffCalendar()}
 async function loadCrew(){crew=[];if(!me)return;try{const cp=await db.from("personnel").select("id,shift,active").eq("auth_user_id",me.id).eq("active",true).maybeSingle();if(cp.error||!cp.data?.id){if(cp.error)console.warn("Unable to load current personnel record",cp.error);return}/* A swap-shift employee keeps their permanent personnel.shift value. Determine on-duty access from the actual Daily Staffing assignments for the active 0700-0700 staffing date, across all shifts. */const staffing=await db.from("daily_staffing").select("staffing_id,shift").eq("staffing_date",jfdApparatusShiftStart());if(staffing.error){console.warn("Unable to load current date staffing",staffing.error);return}const staffingIds=(staffing.data||[]).map(x=>Number(x.staffing_id)).filter(Number.isFinite);if(!staffingIds.length)return;const appAssignments=await db.from("daily_app_assignments").select("assignment_id,apparatus_id,staffing_id").in("staffing_id",staffingIds);if(appAssignments.error){console.warn("Unable to load current apparatus assignments",appAssignments.error);return}const assignmentRows=appAssignments.data||[];const assignmentIds=assignmentRows.map(x=>Number(x.assignment_id)).filter(Number.isFinite);if(!assignmentIds.length)return;const personnelAssignments=await db.from("daily_personnel_assignments").select("assignment_id,personnel_id,assignment_role,apparatus_assignment_id,scheduled_start_time,scheduled_end_time").eq("personnel_id",cp.data.id).in("apparatus_assignment_id",assignmentIds);if(personnelAssignments.error){console.warn("Unable to load current personnel apparatus assignment",personnelAssignments.error);return}const appByAssignment=new Map(assignmentRows.map(x=>[Number(x.assignment_id),x]));crew=(personnelAssignments.data||[]).map(row=>{const appRow=appByAssignment.get(Number(row.apparatus_assignment_id));return appRow?{...row,apparatus_id:Number(appRow.apparatus_id),staffing_id:Number(appRow.staffing_id)}:null}).filter(Boolean)}catch(e){console.error("Unable to resolve current apparatus crew assignment",e);crew=[]}}
 async function loadAdminData(){
   if(!db)return;
@@ -2271,14 +2324,14 @@ function startStandaloneReport(kind){
   }
 }
 async function openIncidentDrafts(id){
-  if(!canOps())return alert("You must be on duty.");
+  if(!canAccessIncidentReports())return alert("Incident report access is available during your scheduled assignment and the two-hour grace period before and after it.");
   if(!id)return alert("Incident not found.");
   try{
     const el=document.querySelector('[data-incident-id="'+Number(id)+'"]'),cad=el?.dataset.cad||"";
     if(!cad)return alert("Incident not found.");
     const r=await db.from("incidents").select("*,incident_details(*)").eq("cad",cad).maybeSingle();
     if(r.error||!r.data)return alert(r.error?.message||"Incident not found.");
-    const i=r.data,d=(r.data.incident_details||{})[0]||r.data.incident_details||{},reports=Array.isArray(i.reports)?i.reports:[],drafts=reports.filter(x=>String(x?.status||"draft")==="draft");
+    const i=r.data,d=(r.data.incident_details||{})[0]||r.data.incident_details||{},reports=Array.isArray(i.reports)?i.reports:[],allDrafts=reports.filter(x=>String(x?.status||"draft")==="draft"),ownDrafts=allDrafts.filter(x=>String(x?.created_by||"")===String(me?.id||"")),hasShiftAccess=canAccessIncidentReports(),drafts=hasShiftAccess?allDrafts:ownDrafts;if(!hasShiftAccess&&!ownDrafts.length)return alert("You must be within your scheduled assignment or have a saved draft that you created.");
     const modal=ensureReportModal();modal.dataset.incidentId=String(d.incident_id||id);modal.dataset.cad=String(i.cad||"");modal.dataset.standalone="";modal.dataset.reportId="";modal.classList.remove("hiddenx");
     $("reportChooser").classList.remove("hiddenx");$("incidentReportForm").classList.add("hiddenx");$("reportModalChrome")?.classList.remove("hiddenx");$("reportFormClose")?.classList.add("hiddenx");
     if(["awaiting_neris","complete"].includes(String(d.status||""))){
@@ -2291,7 +2344,7 @@ async function openIncidentDrafts(id){
   }catch(e){alert(e?.message||String(e))}
 }
 async function addAnotherReportFromIncidentCard(id){
-  if(!canOps())return alert("You must be on duty.");
+  if(!canAccessIncidentReports())return alert("Incident report access is available during your scheduled assignment and the two-hour grace period before and after it.");
   const el=document.querySelector('[data-incident-id="'+Number(id)+'"]'),cad=el?.dataset.cad||"";
   if(!cad)return alert("Incident not found.");
   const r=await db.from("incidents").select("*,incident_details(*)").eq("cad",cad).maybeSingle();if(r.error||!r.data)return alert(r.error?.message||"Incident not found.");
@@ -2302,7 +2355,7 @@ async function addAnotherReportFromIncidentCard(id){
   renderReportChooser(r.data,d,ur.data||[]);
 }
 async function createIncidentReport(id){
-  if(!canOps())return alert("You must be on duty.");
+  if(!canAccessIncidentReports())return alert("Incident report access is available during your scheduled assignment and the two-hour grace period before and after it.");
   const incidentId=id;
   if(!incidentId)return alert("This incident does not have a report record yet.");
   let dr=await db.from("incident_details").select("*").eq("incident_id",incidentId).maybeSingle();
@@ -2327,7 +2380,7 @@ async function createIncidentReport(id){
   renderReportChooser(r,dr.data,ur.data||[]);
 }
 async function createIncidentReportByCad(cad){
-  if(!canOps())return alert("You must be on duty.");
+  if(!canAccessIncidentReports())return alert("Incident report access is available during your scheduled assignment and the two-hour grace period before and after it.");
   if(!cad)return alert("This incident has no CAD number, but reports can still be created manually.");
   const r=await db.from("incidents").select("*").eq("cad",cad).maybeSingle();if(r.error)return alert(r.error.message);if(!r.data)return alert("Incident not found.");
   let dr=await db.from("incident_details").select("*").eq("cad",cad).maybeSingle();if(dr.error)return alert(dr.error.message);
@@ -2340,6 +2393,8 @@ async function openIncidentReportForm(kind,i,d,unitRows=[]){window.jfdSelectedNe
 
 function iDateForReport(v){if(!v)return today();const p=jfdSplitCentralDateTime(v);return p.date||today()}
 async function startIncidentReport(kind){
+  const existingReportId=String($("reportModal")?.dataset.reportId||"").trim();
+  if(!canAccessIncidentReports()&&!existingReportId)return alert("You must be within your scheduled assignment or its two-hour grace period to start a new report.");
   window.currentReportKind=kind;
   $("reportModalChrome")?.classList.add("hiddenx");$("reportFormClose")?.classList.remove("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");
   const cad=$("reportModal").dataset.cad;const id=Number($("reportModal").dataset.incidentId);
@@ -2454,6 +2509,7 @@ async function editSavedReport(cad,reportId){
     if(ur.error)return alert(ur.error.message);
     const reports=Array.isArray(i.reports)?i.reports:[],rep=reports.find(x=>String(x?.report_id||"")===String(reportId||""));
     if(!rep)return alert("Saved report not found.");
+    if(!canAccessIncidentReports()&&!(rep.status==="draft"&&String(rep.created_by||"")===String(me?.id||"")))return alert("You may edit reports during your scheduled assignment and two-hour grace period, or resume a draft you created.");
     if(rep.status==="submitted_to_neris")return alert("This report has already been submitted to NERIS. Editing the local copy does not correct the submitted record. Follow the NERIS correction process first.");
     if(rep.status!=="draft"&&profile?.app_role!=="admin")return alert("Administrator access is required to edit a finished report.");
     const kind=rep.data?.rUnifiedIncidentReport?"general":String(rep.report_type||"").startsWith("pcr_")?"pcr":"fire";
