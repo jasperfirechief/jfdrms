@@ -3776,7 +3776,7 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
     // The RMS preserves optional/departmental information, while the NERIS review/API
     // gate enforces only the minimum fields applicable to the incident.
     if(document.querySelector("[data-patient-card]")){data.patients=collectPatients();if(["pcr","general"].includes(window.currentReportKind))data.rNarrative=(data.patients||[]).map(p=>p.narrative).filter(Boolean).join("\n\n");}
-    data.incident_types=[data.rPrimaryIncidentType,...[...document.querySelectorAll("[id^='rIncidentType_']")].map(x=>x.value).filter(Boolean)];
+    data.incident_types=[data.rPrimaryIncidentType,...(data.rSecondaryIncidentType?[data.rSecondaryIncidentType]:[]),...[...document.querySelectorAll("[id^='rIncidentType_']")].map(x=>x.value).filter(Boolean)].filter((v,i,a)=>!!v&&a.indexOf(v)===i);
     Object.assign(data,window.jfdCollectNerisActions?window.jfdCollectNerisActions():{action_taken:$("rActionTaken")?.checked===true,no_action_taken:$("rNoActionTaken")?.checked===true,actions_taken:[]});
     data.exposures=window.jfdRepeats?.exposures||[];data.casualties=window.jfdRepeats?.casualties||[];data.vehicles=window.jfdRepeats?.vehicles||[];data.hazards=window.jfdRepeats?.hazards||[];data.rescues=window.jfdRepeats?.rescues||[];
     data.aid_records=[...(window.jfdAids?.fd||[])];data.nonfd_aid_records=[...(window.jfdAids?.nonfd||[])];
