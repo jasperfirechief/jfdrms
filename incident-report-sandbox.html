@@ -320,7 +320,8 @@ function validate(){
  if($('rNoActionTaken')?.checked&&!actionData.rNoActionReason)e.push('Select the NERIS reason no action was taken.');
  if(actionData.legacy_actions_unmapped?.length)e.push('Review and replace legacy action selections: '+actionData.legacy_actions_unmapped.join(', ')+'.');
  if(actionData.action_selection_incomplete?.length)e.push('Complete the required NERIS action details: '+actionData.action_selection_incomplete.join(', ')+'.');
- if($('call').value==='MVA'&&!vehicles.length)e.push('MVA requires at least one vehicle.');
+ const noEmergencyOrCancelled=(actionData.no_action_taken===true&&['NO_INCIDENT_FOUND','CANCELLED'].includes(String(actionData.rNoActionReason||'').trim().toUpperCase()))||!!String($('cancelled')?.value||'').trim()||(apparatus.length>0&&apparatus.every(a=>!!String(a.cancelled||'').trim()));
+ if($('call').value==='MVA'&&!vehicles.length&&!noEmergencyOrCancelled)e.push('MVA requires at least one vehicle unless no incident was found or the response was cancelled.');
  if(mutualAid.fd.length+mutualAid.nonfd.length>3)e.push('No more than three mutual-aid agencies may be documented.');
  return e;
 }
