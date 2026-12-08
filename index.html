@@ -1926,6 +1926,7 @@ function jfdBeginReportEditSession(cad,reportId,original,standalone=false){windo
 async function cancelReportEditing(){
  const session=window.jfdReportEditSession;
  if(window.jfdReportAutosaveTimer){clearTimeout(window.jfdReportAutosaveTimer);window.jfdReportAutosaveTimer=null;}
+ if(window.jfdReportAutosavePromise){await window.jfdReportAutosavePromise;window.jfdReportAutosavePromise=null;}
  if(session?.reportId){
   try{
    if(session.standalone){
@@ -3270,7 +3271,7 @@ function bindReportForm(kind){
   window.currentReportKind=kind;
   const form=$("incidentReportForm");if(!form)return;
   form.onsubmit=async e=>{e.preventDefault();await saveReportDraft(kind)};
-  const autosave=()=>{if(window.jfdReportAutosaveTimer)clearTimeout(window.jfdReportAutosaveTimer);window.jfdReportAutosaveTimer=setTimeout(()=>saveReportDraft(kind,true).catch(e=>console.error("Report autosave failed:",e)),900)};
+  const autosave=()=>{if(window.jfdReportAutosaveTimer)clearTimeout(window.jfdReportAutosaveTimer);window.jfdReportAutosaveTimer=setTimeout(()=>{window.jfdReportAutosavePromise=saveReportDraft(kind,true).catch(e=>{console.error("Report autosave failed:",e);});},900)};
   form.addEventListener("input",autosave);
   form.addEventListener("change",autosave);
   form.addEventListener("input",()=>{jfdUpdateNerisRequirements?.();jfdUpdateConditionalReportSections?.()});
