@@ -781,18 +781,18 @@ async function handleManualShiftPackage(req,res,mode="email") {
       pages.forEach(page=>merged.addPage(page));
     }
     const combined=await merged.save(),filename="JFD Daily Report Package - "+date+" - "+shift+" Shift.pdf";
+    if(mode==="download"){
+      res.setHeader("Content-Type","application/pdf");
+      res.setHeader("Content-Disposition",'attachment; filename="'+filename.replace(/"/g,"")+'"');
+      res.setHeader("Content-Length",String(combined.length));
+      return res.status(200).send(Buffer.from(combined));
+    }
     let driveUploads=[];
     try {
       driveUploads=await uploadDailyReportPdfs(date,[{filename,content:Buffer.from(combined)}]);
     } catch(error) {
       driveUploads=[{ok:false,error:error?.message||"Google Drive upload failed."}];
       console.error("Manual daily package Google Drive upload failed",error);
-    }
-    if(mode==="download"){
-      res.setHeader("Content-Type","application/pdf");
-      res.setHeader("Content-Disposition",'attachment; filename="'+filename.replace(/"/g,"")+'"');
-      res.setHeader("Content-Length",String(combined.length));
-      return res.status(200).send(Buffer.from(combined));
     }
     const recipient=String(user.email||"").trim().toLowerCase();
     const to=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)?recipient:"firechief@jaspercity.com";
