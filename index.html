@@ -3627,25 +3627,9 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
   }
   window.jfdActionRows=window.jfdActionRows||[];
   window.jfdActionOptions=window.NERIS_ACTION_TACTICS||[];
-  window.jfdActionMenuPosition=function(){
-    const menu=$("jfdActionOptionMenuPortal"),input=window.jfdActionActiveInput;
-    if(!menu||!input||menu.classList.contains("hidden"))return;
-    if(!document.body.contains(input)){menu.classList.add("hidden");return;}
-    const r=input.getBoundingClientRect(),gap=4,spaceBelow=window.innerHeight-r.bottom-gap,spaceAbove=r.top-gap;
-    const placeBelow=spaceBelow>=Math.min(280,spaceAbove)||spaceBelow>=180;
-    const maxH=Math.max(120,Math.min(320,placeBelow?spaceBelow:spaceAbove));
-    menu.style.position="fixed";menu.style.left=Math.max(8,r.left)+"px";
-    menu.style.width=Math.min(r.width,window.innerWidth-16)+"px";
-    menu.style.maxHeight=maxH+"px";
-    menu.style.top=placeBelow?(r.bottom+gap)+"px":"auto";
-    menu.style.bottom=placeBelow?"auto":(window.innerHeight-r.top+gap)+"px";
-    menu.style.zIndex="2147483000";
-  };
   window.jfdShowActionOptions=function(i,q=""){
-    const input=$("jfdActionSearch_"+i);if(!input)return;
-    let menu=$("jfdActionOptionMenuPortal");
-    if(!menu){menu=document.createElement("div");menu.id="jfdActionOptionMenuPortal";menu.className="hidden overflow-y-auto rounded-lg border border-slate-300 bg-white shadow-2xl";document.body.appendChild(menu);}
-    window.jfdActionActiveInput=input;window.jfdActionActiveRow=i;
+    const input=$("jfdActionSearch_"+i),menu=$("jfdActionOptionMenu_"+i);
+    if(!input||!menu)return;
     const query=String(q||"").trim().toLowerCase();
     const options=Array.isArray(window.NERIS_ACTION_TACTICS)?window.NERIS_ACTION_TACTICS:[];
     window.jfdActionOptions=options;
@@ -3653,29 +3637,17 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
       String(x.o.label||"").toLowerCase().includes(query)||
       String(x.o.value||"").toLowerCase().includes(query));
     menu.innerHTML=matches.length?matches.map(({o,idx})=>
-      '<button type="button" role="option" onmousedown="event.preventDefault()" onclick="jfdChooseActionOption('+i+','+idx+')" class="block w-full text-left px-3 py-2 text-sm hover:bg-blue-50 border-b last:border-b-0">'+esc(o.label)+'</button>'
+      '<button type="button" role="option" onclick="jfdChooseActionOption('+i+','+idx+')" class="block w-full text-left px-3 py-2 text-sm hover:bg-blue-50 border-b last:border-b-0">'+esc(o.label)+'</button>'
     ).join(""):'<div class="px-3 py-3 text-sm text-slate-500">No matching NERIS actions</div>';
     menu.classList.remove("hidden");
-    window.jfdActionMenuPosition();
-    if(!window.jfdActionMenuListeners){
-      window.jfdActionMenuListeners=true;
-      window.addEventListener("resize",window.jfdActionMenuPosition);
-      window.addEventListener("scroll",window.jfdActionMenuPosition,true);
-      document.addEventListener("pointerdown",e=>{
-        const m=$("jfdActionOptionMenuPortal"),a=window.jfdActionActiveInput;
-        if(m&&!m.contains(e.target)&&e.target!==a)m.classList.add("hidden");
-      });
-    }
   };
   window.jfdChooseActionOption=function(row,optIndex){
     const opt=window.jfdActionOptions[optIndex];if(!opt)return;
     window.jfdActionRows[row]=opt.value;
     window.jfdSelectedNerisActions=window.jfdActionRows.filter(Boolean);
-    const input=$("jfdActionSearch_"+row);
-    const menu=$("jfdActionOptionMenuPortal");
+    const input=$("jfdActionSearch_"+row),menu=$("jfdActionOptionMenu_"+row);
     if(input)input.value=opt.label;
     if(menu)menu.classList.add("hidden");
-    window.jfdActionActiveInput=null;
   };
   window.jfdAddActionRow=function(value=""){
     window.jfdActionRows.push(value);
@@ -3705,7 +3677,7 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
     const labelFor=v=>window.jfdActionOptions.find(o=>o.value===v)?.label||"";
     box.innerHTML=(action?'<div class="space-y-3">'+
       window.jfdActionRows.map((v,i)=>'<div class="flex items-end gap-2"><div class="flex-1 relative"><label class="block text-sm font-semibold">NERIS Action '+(i+1)+
-      '<input id="jfdActionSearch_'+i+'" type="text" autocomplete="off" placeholder="Tap to choose or type to filter..." value="'+esc(labelFor(v))+'" onfocus="jfdShowActionOptions('+i+',\'\')" onclick="jfdShowActionOptions('+i+',\'\')" oninput="jfdShowActionOptions('+i+',this.value)" class="w-full border rounded-lg p-2 mt-1 bg-white"></label></div>'+
+      '<input id="jfdActionSearch_'+i+'" type="text" autocomplete="off" placeholder="Tap to choose or type to filter..." value="'+esc(labelFor(v))+'" onfocus="jfdShowActionOptions('+i+',this.value)" onclick="jfdShowActionOptions('+i+',this.value)" oninput="jfdShowActionOptions('+i+',this.value)" class="w-full border rounded-lg p-2 mt-1 bg-white"></label><div id="jfdActionOptionMenu_'+i+'" class="hidden mt-1 max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-slate-300 bg-white shadow-lg"></div></div>'+
       (window.jfdActionRows.length>1?'<button type="button" onclick="jfdRemoveActionRow('+i+')" class="border rounded-lg px-3 py-2 text-sm text-red-700">Remove</button>':"")+'</div>').join("")+
       '<button type="button" onclick="jfdAddActionRow()" class="border rounded-lg px-3 py-2 text-sm font-semibold">+ Add Another Action</button>'+
       '<p class="text-xs text-slate-500">Tap an action field to see choices, or type to filter the NERIS list. Select only actions actually taken.</p></div>':"")+
