@@ -20,27 +20,37 @@ window.jfdAddNerisAction=function(){window.jfdActionRows.push({category:"",subac
 window.jfdRemoveNerisAction=function(i){window.jfdActionRows.splice(i,1);window.jfdRenderActionControls();};
 window.jfdSetNerisActionPart=function(i,key,value){const row=window.jfdActionRows[i];if(!row)return;row[key]=value;if(key==="category"){row.subaction="";row.detail="";}if(key==="subaction")row.detail="";window.jfdRenderActionControls();};
 window.jfdSetNerisActionCategoryFromLabel=function(i,label){const row=window.jfdActionRows[i];if(!row)return;const match=roots.find(v=>human(v).toLowerCase()===String(label||"").trim().toLowerCase());if(match){window.jfdSetNerisActionPart(i,"category",match);}else{row.category="";row.subaction="";row.detail="";window.jfdRenderActionControls();}};
+window.jfdSelectFlatAction=function(i,value){
+ const row=window.jfdActionRows[i];if(!row)return;
+ const option=OPTIONS.find(x=>x.value===value);if(!option)return;
+ const parts=value.split("||");
+ row.category=parts[0]||"";row.subaction=parts[1]||"";row.detail=parts[2]||"";
+ row.selectedValue=value;row.selectedLabel=option.label;
+ window.jfdRenderActionControls();
+};
 window.jfdRenderActionControls=function(){
  const box=$("jfdActionControls");if(!box)return;
  const yes=$("rActionTaken")?.checked===true, no=$("rNoActionTaken")?.checked===true;
- if(yes&&no){$("rNoActionTaken").checked=false;}
- if(!yes){window.jfdActionRows=[];window.jfdActionRowInitializedForYes=false;}else if(!window.jfdActionRows.length&&!window.jfdActionRowInitializedForYes){window.jfdActionRows.push({category:"",subaction:"",detail:"",automatic:false});window.jfdActionRowInitializedForYes=true;}
- const options=(items,selected,placeholder)=>'<option value="">'+esc(placeholder||"Select...")+'</option>'+items.map(v=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(human(v))+'</option>').join("");
+ if(yes&&no)$("rNoActionTaken").checked=false;
+ if(!yes){window.jfdActionRows=[];window.jfdActionRowInitializedForYes=false;}
+ else if(!window.jfdActionRows.length&&!window.jfdActionRowInitializedForYes){window.jfdActionRows.push({category:"",subaction:"",detail:"",automatic:false});window.jfdActionRowInitializedForYes=true;}
  const rows=yes?window.jfdActionRows.map((row,i)=>{
-   const childValues=row.category?children(row.category):[];
-   const subPrefix=row.category&&row.subaction?row.category+"||"+row.subaction:"";
-   const detailValues=subPrefix?children(subPrefix):[];
-   const rootOnly=isExact(row.category);
-   const subIsExact=subPrefix&&isExact(subPrefix);
-   return '<div class="rounded-xl border p-3 bg-white space-y-2"><div class="flex justify-between items-center gap-2"><b>Action '+(i+1)+'</b>'+'<button type="button" onclick="jfdRemoveNerisAction('+i+')" class="text-red-700 font-bold text-sm">Remove</button>'+'</div><div class="grid md:grid-cols-3 gap-2">'+'<label class="text-sm font-semibold">NERIS Action Category<input type="text" list="jfdNerisCategories'+i+'" class="w-full border rounded-lg p-2 mt-1 bg-white" placeholder="Type to search categories..." autocomplete="off" value="'+esc(row.category?human(row.category):"")+'" onchange="jfdSetNerisActionCategoryFromLabel('+i+',this.value)"><datalist id="jfdNerisCategories'+i+'">'+roots.map(v=>'<option value="'+esc(human(v))+'"></option>').join("")+'</datalist></label>'+(childValues.length?'<label class="text-sm font-semibold">Action / Sub-action<select class="w-full border rounded-lg p-2 mt-1 bg-white" onchange="jfdSetNerisActionPart('+i+',\'subaction\',this.value)">'+options(childValues,row.subaction,"Select action...")+'</select></label>':'<div class="text-sm text-slate-500 self-center">'+(rootOnly?'This NERIS category is a complete action.':'Select a category.')+'</div>')+(detailValues.length?'<label class="text-sm font-semibold">Additional Detail / Timing<select class="w-full border rounded-lg p-2 mt-1 bg-white" onchange="jfdSetNerisActionPart('+i+',\'detail\',this.value)">'+options(detailValues,row.detail,subIsExact?"Optional timing / detail...":"Select required detail...")+'</select></label>':'')+'</div></div>';
+   const selected=row.selectedValue||[row.category,row.subaction,row.detail].filter(Boolean).join("||");
+   const selectedOption=OPTIONS.find(x=>x.value===selected);
+   const value=selectedOption?.label||"";
+   return '<div class="rounded-xl border p-3 bg-white space-y-2"><div class="flex justify-between items-center gap-2"><b>Action '+(i+1)+'</b><button type="button" onclick="jfdRemoveNerisAction('+i+')" class="text-red-700 font-bold text-sm">Remove</button></div><label class="block text-sm font-semibold">NERIS Action Taken<select id="jfdActionSelect_'+i+'" data-jfd-action-select="'+i+'" class="w-full border rounded-lg p-3 mt-1 bg-white text-base"><option value="">Select or search a NERIS action...</option>'+OPTIONS.map(x=>'<option value="'+esc(x.value)+'" '+(x.value===selected?'selected':'')+'>'+esc(x.label)+'</option>').join("")+'</select></label></div>';
  }).join(""):'<div class="text-sm text-slate-500">Select Yes if the department took one or more actions.</div>';
  const pending=window.jfdLegacyActionsPending.length?'<div class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm"><b>Previous action selections need review:</b> '+window.jfdLegacyActionsPending.map(esc).join(", ")+'. Select the actual NERIS action(s) above. Once you have reviewed and replaced these legacy selections, check the confirmation below.<label class="flex gap-2 items-start mt-3 font-semibold"><input id="jfdLegacyActionsReviewed" type="checkbox"> I reviewed the previous selections and selected the correct NERIS action(s).</label></div>':'';
  const noReason=no?'<label class="block text-sm font-semibold">Reason no action was taken<select id="rNoActionReason" class="w-full border rounded-lg p-2 mt-1 bg-white"><option value="">Select reason...</option><option value="CANCELLED">Cancelled — department never arrived on scene</option><option value="STAGED_STANDBY">Staged / Standby — available if needed</option><option value="NO_INCIDENT_FOUND">No Incident Found — arrived but found no emergency</option></select></label>':'';
  box.innerHTML=(yes?'<div class="space-y-3">'+rows+'<button type="button" onclick="jfdAddNerisAction()" class="border border-blue-300 text-blue-800 rounded-lg px-3 py-2 font-bold text-sm">+ Add Another Action</button></div>':'')+noReason+pending;
  if(no&&window.jfdSavedNoActionReason&&$("rNoActionReason"))$("rNoActionReason").value=window.jfdSavedNoActionReason;
- if(no&&window.jfdNoActionReasonPending&&!window.jfdSavedNoActionReason){$("rNoActionReason").value="";}
- if(pending&&window.jfdLegacyReviewed)$("jfdLegacyActionsReviewed").checked=true;
+ if(no&&window.jfdNoActionReasonPending&&!window.jfdSavedNoActionReason&&$("rNoActionReason"))$("rNoActionReason").value="";
+ if(pending&&window.jfdLegacyReviewed&&$("jfdLegacyActionsReviewed"))$("jfdLegacyActionsReviewed").checked=true;
  box.querySelector("#jfdLegacyActionsReviewed")?.addEventListener("change",e=>{window.jfdLegacyReviewed=e.target.checked;});
+ box.querySelectorAll("[data-jfd-action-select]").forEach(sel=>sel.addEventListener("change",e=>{
+   const idx=Number(e.currentTarget.getAttribute("data-jfd-action-select"));
+   window.jfdSelectFlatAction(idx,e.currentTarget.value);
+ }));
 };
 window.jfdRenderNerisActionControls=window.jfdRenderActionControls;
 window.jfdLoadLegacyNerisActions=function(data){
