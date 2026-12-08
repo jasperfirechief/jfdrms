@@ -185,7 +185,7 @@ async function makeMvaPdf(incident={},reports=[]){
  two(["Primary Incident Type",first(d.rPrimaryIncidentType,d.rIncidentType,incident.type)],["Call Type",first(d.rCallType,d.rCall,incident.call_type,incident.type)]);
  field("Location",first(d.rLocation,incident.location));
  two(["Location Type",d.rLocationType],["Shift",first(d.rShift,incident.shift)]);
- field("Completed By",first(d.rCompletedBy,d.report_completed_by,d.completedBy,report?.completed_by,report?.completed_by_name));
+ field("Completed By",first(d.rCompletedBy,report?.completed_by,report?.completed_by_name,d.report_completed_by,d.completedBy));
  const narrative=first(d.rNarrative,incident.narrative);
  if(has(narrative)){section("Narrative");field("Narrative",narrative);}
  responseTable();
@@ -407,7 +407,7 @@ async function makeSandboxIncidentPdf(incident={},report={}){
    for(const ln of lines){ensure(lh+2);safeDrawText(page,ln,{x:m+7,y:y-10,size:9,font:reg,color:ink});y-=lh;}
  }
  if(Array.isArray(d.validationAcknowledgements)&&d.validationAcknowledgements.length){section("Completion Acknowledgments");field("Required Information Acknowledged as Unavailable",d.validationAcknowledgements);}
- const completedBy=first(d.rCompletedBy,d.report_completed_by,d.completedBy,d.reportCompletedBy,report.completed_by,report.completed_by_name,report.report_by);
+ const completedBy=first(d.rCompletedBy,report.completed_by,report.completed_by_name,d.report_completed_by,d.completedBy,d.reportCompletedBy,report.report_by);
  if(has(completedBy)){section("Report Completion");field("Report Completed By",completedBy);}
  for(const p of pdf.getPages()){
    p.drawLine({start:{x:m,y:34},end:{x:W-m,y:34},thickness:.5,color:line});
@@ -782,7 +782,7 @@ let page,y,pageNo=0;
        if(String(p.signature||"").startsWith("data:image/png")){try{const bytes=Buffer.from(String(p.signature).split(",")[1],"base64"),img=await pdf.embedPng(bytes);ensure(54);section("Patient / Representative Touchpad Signature");page.drawImage(img,{x:m+8,y:y-42,width:210,height:30});y-=50;}catch{field("Patient / Representative Signature","Signature image was recorded but could not be rendered.");}}
      }
      section("Report Identification");
-     twoCol(["Patient Record","Patient "+(i+1)+" of "+patients.length],["Completed By",firstVal(p.completedBy,p.reportCompletedBy,fd.completedBy,fd.rCompletedBy)]);
+     twoCol(["Patient Record","Patient "+(i+1)+" of "+patients.length],["Completed By",firstVal(p.completedBy,p.reportCompletedBy,fd.rCompletedBy,report.completed_by,report.completed_by_name,fd.completedBy)]);
      if(Array.isArray(fd.validationAcknowledgements)&&fd.validationAcknowledgements.length)field("Required Information Acknowledged as Unavailable",fd.validationAcknowledgements);
 
      currentTitle="PATIENT CARE REPORT";
