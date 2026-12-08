@@ -34,7 +34,7 @@ window.jfdActionSearchMenu=function(){
  let menu=$("jfdNerisActionSearchMenu");
  if(!menu){
   menu=document.createElement("div");menu.id="jfdNerisActionSearchMenu";
-  menu.style.cssText="position:fixed;display:none;z-index:2147483000;max-height: min(55vh,360px);overflow-y:auto;background:#fff;border:1px solid #94a3b8;border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.22);padding:4px;";
+  menu.style.cssText="position:fixed;display:none;z-index:2147483000;max-height:min(55vh,360px);overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;background:#fff;border:1px solid #94a3b8;border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.22);padding:4px;";
   document.body.appendChild(menu);
  }
  return menu;
@@ -94,7 +94,7 @@ document.addEventListener("pointerdown",e=>{
  window.jfdSetNerisActionValue(idx,option.dataset.jfdActionValue);
 });
 window.addEventListener("resize",()=>window.jfdCloseActionSearchMenu());
-window.addEventListener("scroll",()=>window.jfdCloseActionSearchMenu(),true);
+window.addEventListener("scroll",e=>{const menu=$("jfdNerisActionSearchMenu");if(menu&&menu.contains(e.target))return;window.jfdCloseActionSearchMenu();},true);
 window.jfdRenderNerisActionControls=window.jfdRenderActionControls;
 window.jfdLoadLegacyNerisActions=function(data){
  data=data&&typeof data==="object"?data:{};
