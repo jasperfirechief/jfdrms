@@ -3590,14 +3590,7 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
     const yes=$("rActionTaken")?.checked===true,no=$("rNoActionTaken")?.checked===true;
     if(yes&&no){if($("rNoActionTaken"))$("rNoActionTaken").checked=false;}
     const action=$("rActionTaken")?.checked===true,none=$("rNoActionTaken")?.checked===true;
-    const primary=String($("rPrimaryIncidentType")?.value||"");
-    const medical=primary.startsWith("MEDICAL|");
-    const bls="EMERGENCY_MEDICAL_CARE||PROVIDE_BASIC_LIFE_SUPPORT";
-    if(action&&medical&&!window.jfdBlsDefaultApplied){
-      if(!window.jfdSelectedNerisActions.includes(bls))window.jfdSelectedNerisActions.push(bls);
-      window.jfdBlsDefaultApplied=true;
-    }
-    box.innerHTML=(action?'<details class="border rounded-xl bg-slate-50"><summary class="cursor-pointer font-bold px-3 py-2 select-none">Select actions taken</summary><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 pt-1">'+window.NERIS_ACTION_TACTICS.map(o=>'<label class="flex items-center gap-2 border rounded-lg p-2 bg-white text-sm"><input type="checkbox" name="rActionsTaken" value="'+esc(o.value)+'" '+(window.jfdSelectedNerisActions.includes(o.value)?'checked':'')+'> '+esc(o.label)+'</label>').join("")+'</div><p class="text-xs text-slate-500 px-3 pb-3">Select all actions that apply. BLS is preselected for medical incidents; remove it only if it was not provided. Additional details belong in the Narrative.</p></details>':"")+
+    box.innerHTML=(action?'<details class="border rounded-xl bg-slate-50"><summary class="cursor-pointer font-bold px-3 py-2 select-none">Select actions taken</summary><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 pt-1">'+window.NERIS_ACTION_TACTICS.map(o=>'<label class="flex items-center gap-2 border rounded-lg p-2 bg-white text-sm"><input type="checkbox" name="rActionsTaken" value="'+esc(o.value)+'" '+(window.jfdSelectedNerisActions.includes(o.value)?'checked':'')+'> '+esc(o.label)+'</label>').join("")+'</div><p class="text-xs text-slate-500 px-3 pb-3">Select only the actions actually taken. No action is automatically selected based on incident type. Additional details belong in the Narrative.</p></details>':"")+
       (none?'<div class="grid md:grid-cols-2 gap-3">'+jfdNerisSelect("rNoActionReason","No Action Reason",[{"value":"CANCELLED","label":"Cancelled"},{"value":"STAGED_STANDBY","label":"Staged / Standby"},{"value":"NO_INCIDENT_FOUND","label":"No Incident Found"}])+'</div>':"");
     box.querySelectorAll("input[name='rActionsTaken']").forEach(el=>el.addEventListener("change",()=>{const values=[...document.querySelectorAll("input[name='rActionsTaken']:checked")].map(x=>x.value);window.jfdSelectedNerisActions=values;}));
   };
