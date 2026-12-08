@@ -46,6 +46,7 @@ window.jfdOpenActionSearch=function(input){
  const menu=window.jfdEnsureActionSearchMenu(),idx=Number(input.getAttribute("data-jfd-action-search"));
  const q=String(input.value||"").trim().toLowerCase();
  const matches=OPTIONS.filter(x=>!q||x.label.toLowerCase().includes(q)||x.value.toLowerCase().includes(q));
+ menu.style.display="block";
  menu.innerHTML=matches.length?matches.map(x=>'<button type="button" data-jfd-action-value="'+esc(x.value)+'" data-jfd-action-index="'+idx+'" style="display:block;width:100%;text-align:left;padding:10px 12px;border-radius:6px;font-size:14px;color:#0f172a">'+esc(x.label)+'</button>').join(""):'<div style="padding:12px;color:#64748b;font-size:14px">No matching NERIS actions</div>';
  const r=input.getBoundingClientRect(),w=Math.max(r.width,280),left=Math.max(8,Math.min(r.left,window.innerWidth-w-8));
  menu.style.left=left+"px";menu.style.width=Math.min(w,window.innerWidth-16)+"px";
