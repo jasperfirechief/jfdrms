@@ -26,6 +26,7 @@ window.jfdSelectFlatAction=function(i,value){
  const parts=value.split("||");
  row.category=parts[0]||"";row.subaction=parts[1]||"";row.detail=parts[2]||"";
  row.selectedValue=value;row.selectedLabel=option.label;
+ const menu=$("jfdNerisActionSearchMenu");if(menu)menu.style.display="none";
  window.jfdRenderActionControls();
 };
 window.jfdSelectFlatAction=function(i,value){
@@ -74,7 +75,7 @@ window.jfdRenderActionControls=function(){
  box.querySelector("#jfdLegacyActionsReviewed")?.addEventListener("change",e=>{window.jfdLegacyReviewed=e.target.checked;});
 };
 document.addEventListener("focusin",e=>{if(e.target?.matches?.("[data-jfd-action-search]"))window.jfdOpenActionSearch(e.target);});
-document.addEventListener("input",e=>{if(e.target?.matches?.("[data-jfd-action-search]"))window.jfdOpenActionSearch(e.target);});
+document.addEventListener("input",e=>{if(e.target?.matches?.("[data-jfd-action-search]")){const idx=Number(e.target.getAttribute("data-jfd-action-search")),row=window.jfdActionRows[idx];if(row){row.category="";row.subaction="";row.detail="";row.selectedValue="";row.selectedLabel="";}window.jfdOpenActionSearch(e.target);}});
 document.addEventListener("pointerdown",e=>{
  const option=e.target?.closest?.("[data-jfd-action-value]");
  if(option){e.preventDefault();window.jfdSelectFlatAction(Number(option.getAttribute("data-jfd-action-index")),option.getAttribute("data-jfd-action-value"));return;}
