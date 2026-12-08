@@ -303,6 +303,8 @@ function validate(){
  const mainSequence=['dispatch','enroute','onscene','cancelled','service'].filter(k=>String($(k).value||'').trim());let mainPrior=null;
  mainSequence.forEach(k=>{const t=stamp(dateFor(k),$(k).value);if(!Number.isFinite(t)){if(String($(k).value||'').trim())e.push(k+' time must use valid 24-hour HH:MM format.');return;}if(mainPrior!==null&&t<mainPrior)e.push(k+' time must not be earlier than the preceding incident response time. Check its date.');mainPrior=t;});
  if(!$('completedBy').value.trim())e.push('Completed By is required.');
+ const narrativeCandidates=[$('narrative').value,...patients.map(p=>p?.narrative||p?.careNarrative||'')];
+ if(!narrativeCandidates.some(v=>String(v||'').trim().length>=10))e.push('Enter at least 10 characters in the incident narrative or a PCR patient narrative.');
  if(!apparatus.length)e.push('At least one responding apparatus is required.');
  apparatus.forEach(a=>{
   const unit=a.name||a.unit_number||'Responding apparatus',dates=a.timeDates||{};
@@ -394,6 +396,7 @@ renderSecondaryIncidentTypes();
 
 <script id="jfdPermanentRmsHydration">
 window.jfdSandboxValidateRecord=function(){return validate();};
+window.jfdSandboxCollectRecord=function(){return record();};
 window.jfdSandboxInvalidTimes=function(){const re=/^([01][0-9]|2[0-3]):[0-5][0-9]$/,nodes=[...document.querySelectorAll('input[placeholder="HH:MM"],#dispatch,#enroute,#onscene,#service,#cancelled')];return nodes.filter(el=>String(el.value||"").trim()&&!re.test(String(el.value).trim())).map(el=>({id:el.id||el.getAttribute("placeholder")||"time",value:el.value}));};
 bindJfd24HourTimeInputs(document);
 window.addEventListener("message",function(ev){
