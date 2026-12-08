@@ -28,17 +28,41 @@ window.jfdSelectFlatAction=function(i,value){
  row.selectedValue=value;row.selectedLabel=option.label;
  window.jfdRenderActionControls();
 };
+window.jfdSelectFlatAction=function(i,value){
+ const row=window.jfdActionRows[i];if(!row)return;
+ const option=OPTIONS.find(x=>x.value===value);if(!option)return;
+ const parts=value.split("||");
+ row.category=parts[0]||"";row.subaction=parts[1]||"";row.detail=parts[2]||"";
+ row.selectedValue=value;row.selectedLabel=option.label;
+ window.jfdRenderActionControls();
+};
+window.jfdEnsureActionSearchMenu=function(){
+ let menu=$("jfdNerisActionSearchMenu");if(menu)return menu;
+ menu=document.createElement("div");menu.id="jfdNerisActionSearchMenu";
+ menu.style.cssText="display:none;position:fixed;z-index:2147483000;max-height: min(55vh,360px);overflow-y:auto;background:#fff;border:1px solid #94a3b8;border-radius:10px;box-shadow:0 8px 24px #0003;padding:4px";
+ document.body.appendChild(menu);return menu;
+};
+window.jfdOpenActionSearch=function(input){
+ const menu=window.jfdEnsureActionSearchMenu(),idx=Number(input.getAttribute("data-jfd-action-search"));
+ const q=String(input.value||"").trim().toLowerCase();
+ const matches=OPTIONS.filter(x=>!q||x.label.toLowerCase().includes(q)||x.value.toLowerCase().includes(q));
+ menu.innerHTML=matches.length?matches.map(x=>'<button type="button" data-jfd-action-value="'+esc(x.value)+'" data-jfd-action-index="'+idx+'" style="display:block;width:100%;text-align:left;padding:10px 12px;border-radius:6px;font-size:14px;color:#0f172a">'+esc(x.label)+'</button>').join(""):'<div style="padding:12px;color:#64748b;font-size:14px">No matching NERIS actions</div>';
+ const r=input.getBoundingClientRect(),w=Math.max(r.width,280),left=Math.max(8,Math.min(r.left,window.innerWidth-w-8));
+ menu.style.left=left+"px";menu.style.width=Math.min(w,window.innerWidth-16)+"px";
+ const below=window.innerHeight-r.bottom,above=r.top;
+ menu.style.top=(below>=Math.min(300,menu.scrollHeight+8)||below>=above?r.bottom+3:Math.max(8,r.top-Math.min(360,menu.scrollHeight)-3))+"px";
+ menu.style.display="block";
+};
 window.jfdRenderActionControls=function(){
  const box=$("jfdActionControls");if(!box)return;
- const yes=$("rActionTaken")?.checked===true, no=$("rNoActionTaken")?.checked===true;
+ const yes=$("rActionTaken")?.checked===true,no=$("rNoActionTaken")?.checked===true;
  if(yes&&no)$("rNoActionTaken").checked=false;
  if(!yes){window.jfdActionRows=[];window.jfdActionRowInitializedForYes=false;}
  else if(!window.jfdActionRows.length&&!window.jfdActionRowInitializedForYes){window.jfdActionRows.push({category:"",subaction:"",detail:"",automatic:false});window.jfdActionRowInitializedForYes=true;}
  const rows=yes?window.jfdActionRows.map((row,i)=>{
    const selected=row.selectedValue||[row.category,row.subaction,row.detail].filter(Boolean).join("||");
-   const selectedOption=OPTIONS.find(x=>x.value===selected);
-   const value=selectedOption?.label||"";
-   return '<div class="rounded-xl border p-3 bg-white space-y-2"><div class="flex justify-between items-center gap-2"><b>Action '+(i+1)+'</b><button type="button" onclick="jfdRemoveNerisAction('+i+')" class="text-red-700 font-bold text-sm">Remove</button></div><label class="block text-sm font-semibold">NERIS Action Taken<select id="jfdActionSelect_'+i+'" data-jfd-action-select="'+i+'" class="w-full border rounded-lg p-3 mt-1 bg-white text-base"><option value="">Select or search a NERIS action...</option>'+OPTIONS.map(x=>'<option value="'+esc(x.value)+'" '+(x.value===selected?'selected':'')+'>'+esc(x.label)+'</option>').join("")+'</select></label></div>';
+   const option=OPTIONS.find(x=>x.value===selected),label=option?.label||row.selectedLabel||"";
+   return '<div class="rounded-xl border p-3 bg-white space-y-2"><div class="flex justify-between items-center gap-2"><b>Action '+(i+1)+'</b><button type="button" onclick="jfdRemoveNerisAction('+i+')" class="text-red-700 font-bold text-sm">Remove</button></div><label class="block text-sm font-semibold">NERIS Action Taken<div class="relative"><input type="text" data-jfd-action-search="'+i+'" value="'+esc(label)+'" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Tap and type to search all NERIS actions..." class="w-full border rounded-lg p-3 mt-1 bg-white text-base" aria-label="Search NERIS actions"></div></label></div>';
  }).join(""):'<div class="text-sm text-slate-500">Select Yes if the department took one or more actions.</div>';
  const pending=window.jfdLegacyActionsPending.length?'<div class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm"><b>Previous action selections need review:</b> '+window.jfdLegacyActionsPending.map(esc).join(", ")+'. Select the actual NERIS action(s) above. Once you have reviewed and replaced these legacy selections, check the confirmation below.<label class="flex gap-2 items-start mt-3 font-semibold"><input id="jfdLegacyActionsReviewed" type="checkbox"> I reviewed the previous selections and selected the correct NERIS action(s).</label></div>':'';
  const noReason=no?'<label class="block text-sm font-semibold">Reason no action was taken<select id="rNoActionReason" class="w-full border rounded-lg p-2 mt-1 bg-white"><option value="">Select reason...</option><option value="CANCELLED">Cancelled — department never arrived on scene</option><option value="STAGED_STANDBY">Staged / Standby — available if needed</option><option value="NO_INCIDENT_FOUND">No Incident Found — arrived but found no emergency</option></select></label>':'';
@@ -47,11 +71,16 @@ window.jfdRenderActionControls=function(){
  if(no&&window.jfdNoActionReasonPending&&!window.jfdSavedNoActionReason&&$("rNoActionReason"))$("rNoActionReason").value="";
  if(pending&&window.jfdLegacyReviewed&&$("jfdLegacyActionsReviewed"))$("jfdLegacyActionsReviewed").checked=true;
  box.querySelector("#jfdLegacyActionsReviewed")?.addEventListener("change",e=>{window.jfdLegacyReviewed=e.target.checked;});
- box.querySelectorAll("[data-jfd-action-select]").forEach(sel=>sel.addEventListener("change",e=>{
-   const idx=Number(e.currentTarget.getAttribute("data-jfd-action-select"));
-   window.jfdSelectFlatAction(idx,e.currentTarget.value);
- }));
 };
+document.addEventListener("focusin",e=>{if(e.target?.matches?.("[data-jfd-action-search]"))window.jfdOpenActionSearch(e.target);});
+document.addEventListener("input",e=>{if(e.target?.matches?.("[data-jfd-action-search]"))window.jfdOpenActionSearch(e.target);});
+document.addEventListener("pointerdown",e=>{
+ const option=e.target?.closest?.("[data-jfd-action-value]");
+ if(option){e.preventDefault();window.jfdSelectFlatAction(Number(option.getAttribute("data-jfd-action-index")),option.getAttribute("data-jfd-action-value"));return;}
+ if(!e.target?.matches?.("[data-jfd-action-search]")&&!e.target?.closest?.("#jfdNerisActionSearchMenu")){const menu=$("jfdNerisActionSearchMenu");if(menu)menu.style.display="none";}
+});
+window.addEventListener("scroll",()=>{const menu=$("jfdNerisActionSearchMenu"),active=document.activeElement;if(menu?.style.display==="block"&&active?.matches?.("[data-jfd-action-search]"))window.jfdOpenActionSearch(active);},true);
+window.addEventListener("resize",()=>{const menu=$("jfdNerisActionSearchMenu"),active=document.activeElement;if(menu?.style.display==="block"&&active?.matches?.("[data-jfd-action-search]"))window.jfdOpenActionSearch(active);});
 window.jfdRenderNerisActionControls=window.jfdRenderActionControls;
 window.jfdLoadLegacyNerisActions=function(data){
  data=data&&typeof data==="object"?data:{};
