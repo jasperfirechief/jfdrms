@@ -3663,9 +3663,9 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
     const box=$("jfdActionControls");if(!box)return;
     if(!window.jfdActionInputDelegation){
       window.jfdActionInputDelegation=true;
-      document.addEventListener("focusin",e=>{const el=e.target;if(el&&/^jfdActionSearch_\\d+$/.test(el.id||""))window.jfdShowActionOptions(Number(el.id.split("_").pop()),"");});
+      document.addEventListener("focusin",e=>{const el=e.target;if(el&&/^jfdActionSearch_[0-9]+$/.test(el.id||""))window.jfdShowActionOptions(Number(el.id.split("_").pop()),"");});
       document.addEventListener("click",e=>{const el=e.target?.closest?.("input[id^=jfdActionSearch_]");if(el)window.jfdShowActionOptions(Number(el.id.split("_").pop()),"");});
-      document.addEventListener("input",e=>{const el=e.target;if(el&&/^jfdActionSearch_\\d+$/.test(el.id||""))window.jfdShowActionOptions(Number(el.id.split("_").pop()),el.value);});
+      document.addEventListener("input",e=>{const el=e.target;if(el&&/^jfdActionSearch_[0-9]+$/.test(el.id||""))window.jfdShowActionOptions(Number(el.id.split("_").pop()),el.value);});
     }
     const existing=[...document.querySelectorAll("input[name='rActionsTaken']:checked")].map(x=>x.value);
     const selected=[...new Set([...(window.jfdSelectedNerisActions||[]),...existing])];
