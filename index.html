@@ -3688,14 +3688,13 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
     window.jfdSelectedNerisActions=window.jfdActionRows.filter(Boolean);
     window.jfdRenderActionControls();
   };
+  window.jfdSetActionRow=function(i,value){
+    if(!Array.isArray(window.jfdActionRows))window.jfdActionRows=[];
+    window.jfdActionRows[i]=String(value||"");
+    window.jfdSelectedNerisActions=window.jfdActionRows.filter(Boolean);
+  };
   window.jfdRenderActionControls=function(){
     const box=$("jfdActionControls");if(!box)return;
-    if(!window.jfdActionInputDelegation){
-      window.jfdActionInputDelegation=true;
-      document.addEventListener("focusin",e=>{const el=e.target;if(el&&/^jfdActionSearch_[0-9]+$/.test(el.id||""))window.jfdShowActionOptions(Number(el.id.split("_").pop()),"");});
-      document.addEventListener("click",e=>{const el=e.target?.closest?.("input[id^=jfdActionSearch_]");if(el)window.jfdShowActionOptions(Number(el.id.split("_").pop()),"");});
-      document.addEventListener("input",e=>{const el=e.target;if(el&&/^jfdActionSearch_[0-9]+$/.test(el.id||""))window.jfdShowActionOptions(Number(el.id.split("_").pop()),el.value);});
-    }
     const existing=[...document.querySelectorAll("input[name='rActionsTaken']:checked")].map(x=>x.value);
     const selected=[...new Set([...(window.jfdSelectedNerisActions||[]),...existing])];
     const yes=$("rActionTaken")?.checked===true,no=$("rNoActionTaken")?.checked===true;
@@ -3708,16 +3707,20 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
       if(!Array.isArray(window.jfdActionRows)||!window.jfdActionRows.length)window.jfdActionRows=selected.length?selected.slice():[""];
       else if(selected.length)window.jfdActionRows=[...new Set([...window.jfdActionRows.filter(Boolean),...selected])];
     }
-    window.jfdActionOptions=window.NERIS_ACTION_TACTICS||[];
-    const labelFor=v=>window.jfdActionOptions.find(o=>o.value===v)?.label||"";
+    const options=Array.isArray(window.NERIS_ACTION_TACTICS)?window.NERIS_ACTION_TACTICS:[];
+    window.jfdActionOptions=options;
+    const actionSelect=(value,i)=>'<select id="jfdActionSelect_'+i+'" onchange="jfdSetActionRow('+i+',this.value)" class="w-full border rounded-lg p-2 mt-1 bg-white"><option value="">Tap to choose or type to filter...</option>'+
+      options.map(o=>'<option value="'+esc(o.value)+'" '+(String(o.value)===String(value||"")?'selected':'')+'>'+esc(o.label)+'</option>').join("")+'</select>';
     box.innerHTML=(action?'<div class="space-y-3">'+
-      window.jfdActionRows.map((v,i)=>'<div class="flex items-end gap-2"><div class="flex-1 relative"><label class="block text-sm font-semibold">NERIS Action '+(i+1)+
-      '<input id="jfdActionSearch_'+i+'" type="text" autocomplete="off" placeholder="Tap to choose or type to filter..." value="'+esc(labelFor(v))+'" onfocus="jfdShowActionOptions('+i+',\'\')" onclick="jfdShowActionOptions('+i+',\'\')" oninput="jfdShowActionOptions('+i+',this.value)" class="w-full border rounded-lg p-2 mt-1 bg-white"></label></div>'+
+      window.jfdActionRows.map((v,i)=>'<div class="flex items-end gap-2"><div class="flex-1"><label class="block text-sm font-semibold">NERIS Action '+(i+1)+
+      actionSelect(v,i)+'</label></div>'+
       (window.jfdActionRows.length>1?'<button type="button" onclick="jfdRemoveActionRow('+i+')" class="border rounded-lg px-3 py-2 text-sm text-red-700">Remove</button>':"")+'</div>').join("")+
       '<button type="button" onclick="jfdAddActionRow()" class="border rounded-lg px-3 py-2 text-sm font-semibold">+ Add Another Action</button>'+
-      '<p class="text-xs text-slate-500">Tap an action field to see choices, or type to filter the NERIS list. Select only actions actually taken.</p></div>':"")+
+      '<p class="text-xs text-slate-500">Tap an action field to see all NERIS choices, or type to filter the list. Select only actions actually taken.</p></div>':"")+
       (none?'<div class="grid md:grid-cols-2 gap-3">'+jfdNerisSelect("rNoActionReason","No Action Reason",[{"value":"CANCELLED","label":"Cancelled"},{"value":"STAGED_STANDBY","label":"Staged / Standby"},{"value":"NO_INCIDENT_FOUND","label":"No Incident Found"}])+'</div>':"");
     window.jfdSelectedNerisActions=(window.jfdActionRows||[]).filter(Boolean);
+    // Reuse the same searchable-select implementation as the working No Action selector.
+    if(typeof window.jfdSearchableSelects==="function")window.jfdSearchableSelects();
   };
   window.jfdAddAid=function(kind){(window.jfdAids[kind]||(window.jfdAids[kind]=[])).push({direction:"",type:"",agency:""});jfdRenderAids();};
   window.jfdRemoveAid=function(kind,i){window.jfdAids[kind].splice(i,1);jfdRenderAids();};
