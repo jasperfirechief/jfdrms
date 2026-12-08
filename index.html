@@ -3607,7 +3607,6 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
     jfdUpdateConditionalReportSections();jfdSearchableSelects();
   }
   window.jfdRenderActionControls=function(){
-    if(typeof window.jfdRenderNerisActionControls==="function"){window.jfdRenderNerisActionControls();return;}
     const box=$("jfdActionControls");if(!box)return;
     const existing=[...document.querySelectorAll("input[name='rActionsTaken']:checked")].map(x=>x.value);
     window.jfdSelectedNerisActions=[...new Set([...(window.jfdSelectedNerisActions||[]),...existing])];
@@ -3618,6 +3617,8 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
       (none?'<div class="grid md:grid-cols-2 gap-3">'+jfdNerisSelect("rNoActionReason","No Action Reason",[{"value":"CANCELLED","label":"Cancelled"},{"value":"STAGED_STANDBY","label":"Staged / Standby"},{"value":"NO_INCIDENT_FOUND","label":"No Incident Found"}])+'</div>':"");
     box.querySelectorAll("input[name='rActionsTaken']").forEach(el=>el.addEventListener("change",()=>{const values=[...document.querySelectorAll("input[name='rActionsTaken']:checked")].map(x=>x.value);window.jfdSelectedNerisActions=values;}));
   };
+  // Keep the legacy renderer and the NERIS form's public callback in sync.
+  window.jfdRenderNerisActionControls=window.jfdRenderActionControls;
   window.jfdAddAid=function(kind){(window.jfdAids[kind]||(window.jfdAids[kind]=[])).push({direction:"",type:"",agency:""});jfdRenderAids();};
   window.jfdRemoveAid=function(kind,i){window.jfdAids[kind].splice(i,1);jfdRenderAids();};
   function jfdRenderAids(){
