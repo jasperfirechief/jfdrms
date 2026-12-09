@@ -325,7 +325,8 @@ function jfdEscapeHtml(value){
     if(menu)return menu;
     menu=document.createElement("div");
     menu.id="jfdReportSelectMenu";
-    menu.className="hidden fixed z-[100000] max-h-72 overflow-y-auto rounded-lg border border-slate-300 bg-white shadow-2xl";
+    menu.className="hidden fixed z-[2147483000] overflow-y-auto rounded-lg bg-white";
+    menu.style.cssText="max-height:min(55vh,360px);overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;border:1px solid #94a3b8;border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.22);padding:4px;";
     menu.setAttribute("role","listbox");
     document.body.appendChild(menu);
     return menu;
@@ -349,7 +350,7 @@ function jfdEscapeHtml(value){
     const r=activeInput.getBoundingClientRect();
     const viewportH=window.innerHeight||document.documentElement.clientHeight;
     const spaceBelow=viewportH-r.bottom-8;
-    const maxH=Math.max(120,Math.min(288,spaceBelow));
+    const maxH=Math.max(120,Math.min(360,viewportH*0.55,spaceBelow));
     menu.style.left=Math.max(4,r.left)+"px";
     menu.style.width=Math.min(r.width,Math.max(120,(window.innerWidth||document.documentElement.clientWidth)-Math.max(4,r.left)-4))+"px";
     menu.style.maxHeight=maxH+"px";
