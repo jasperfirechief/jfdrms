@@ -303,6 +303,8 @@ function validate(){
  const mainSequence=['dispatch','enroute','onscene','cancelled','service'].filter(k=>String($(k).value||'').trim());let mainPrior=null;
  mainSequence.forEach(k=>{const t=stamp(dateFor(k),$(k).value);if(!Number.isFinite(t)){if(String($(k).value||'').trim())e.push(k+' time must use valid 24-hour HH:MM format.');return;}if(mainPrior!==null&&t<mainPrior)e.push(k+' time must not be earlier than the preceding incident response time. Check its date.');mainPrior=t;});
  if(!$('completedBy').value.trim())e.push('Completed By is required.');
+ const narrativeCandidates=[$('narrative').value,...patients.map(p=>p?.narrative||p?.careNarrative||'')];
+ if(!narrativeCandidates.some(v=>String(v||'').trim().length>=10))e.push('Enter at least 10 characters in the incident narrative or a PCR patient narrative.');
  if(!apparatus.length)e.push('At least one responding apparatus is required.');
  apparatus.forEach(a=>{
   const unit=a.name||a.unit_number||'Responding apparatus',dates=a.timeDates||{};
@@ -318,7 +320,8 @@ function validate(){
  if($('rNoActionTaken')?.checked&&!actionData.rNoActionReason)e.push('Select the NERIS reason no action was taken.');
  if(actionData.legacy_actions_unmapped?.length)e.push('Review and replace legacy action selections: '+actionData.legacy_actions_unmapped.join(', ')+'.');
  if(actionData.action_selection_incomplete?.length)e.push('Complete the required NERIS action details: '+actionData.action_selection_incomplete.join(', ')+'.');
- if($('call').value==='MVA'&&!vehicles.length)e.push('MVA requires at least one vehicle.');
+ const noEmergencyOrCancelled=(actionData.no_action_taken===true&&['NO_INCIDENT_FOUND','CANCELLED'].includes(String(actionData.rNoActionReason||'').trim().toUpperCase()))||!!String($('cancelled')?.value||'').trim()||(apparatus.length>0&&apparatus.every(a=>!!String(a.cancelled||'').trim()));
+ if($('call').value==='MVA'&&!vehicles.length&&!noEmergencyOrCancelled)e.push('MVA requires at least one vehicle unless no incident was found or the response was cancelled.');
  if(mutualAid.fd.length+mutualAid.nonfd.length>3)e.push('No more than three mutual-aid agencies may be documented.');
  return e;
 }
@@ -394,6 +397,7 @@ renderSecondaryIncidentTypes();
 
 <script id="jfdPermanentRmsHydration">
 window.jfdSandboxValidateRecord=function(){return validate();};
+window.jfdSandboxCollectRecord=function(){return record();};
 window.jfdSandboxInvalidTimes=function(){const re=/^([01][0-9]|2[0-3]):[0-5][0-9]$/,nodes=[...document.querySelectorAll('input[placeholder="HH:MM"],#dispatch,#enroute,#onscene,#service,#cancelled')];return nodes.filter(el=>String(el.value||"").trim()&&!re.test(String(el.value).trim())).map(el=>({id:el.id||el.getAttribute("placeholder")||"time",value:el.value}));};
 bindJfd24HourTimeInputs(document);
 window.addEventListener("message",function(ev){
