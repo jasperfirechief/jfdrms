@@ -131,4 +131,12 @@ if(typeof oldApply==="function")window.applyPreviousReportValues=function(data){
 document.addEventListener("change",e=>{if(e.target?.id==="rPrimaryIncidentType"||e.target?.hasAttribute?.("data-patient-card"))window.jfdRenderActionControls();});
 const oldBuild=window.buildNerisPayload;
 if(typeof oldBuild==="function")window.buildNerisPayload=function(data,...args){const actionData=window.jfdCollectNerisActions();return oldBuild({...data,...actionData},...args);};
+}
+const bindJfdActionRadios=()=>{
+ const yes=$("rActionTaken"),no=$("rNoActionTaken");
+ if(yes&&!yes.dataset.jfdActionBound){yes.dataset.jfdActionBound="1";yes.addEventListener("change",()=>window.jfdRenderActionControls());}
+ if(no&&!no.dataset.jfdActionBound){no.dataset.jfdActionBound="1";no.addEventListener("change",()=>window.jfdRenderActionControls());}
+ window.jfdRenderActionControls();
+};
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bindJfdActionRadios,{once:true});else bindJfdActionRadios();
 })();
