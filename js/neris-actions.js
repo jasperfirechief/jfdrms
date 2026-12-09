@@ -19,7 +19,7 @@ window.jfdAddNerisAction=function(){window.jfdActionRows.push({category:"",subac
 window.jfdRemoveNerisAction=function(i){window.jfdActionRows.splice(i,1);window.jfdRenderActionControls();};
 window.jfdSetNerisActionPart=function(i,key,value){const row=window.jfdActionRows[i];if(!row)return;row[key]=value;if(key==="category"){row.subaction="";row.detail="";}if(key==="subaction")row.detail="";window.jfdRenderActionControls();};
 window.jfdSetNerisActionCategoryFromLabel=function(i,label){const row=window.jfdActionRows[i];if(!row)return;const match=roots.find(v=>human(v).toLowerCase()===String(label||"").trim().toLowerCase());if(match){window.jfdSetNerisActionPart(i,"category",match);}else{row.category="";row.subaction="";row.detail="";window.jfdRenderActionControls();}};
-const list=$("jfdNerisCategoryOptions"+i);if(list)list.innerHTML="";};
+
 window.jfdFilterNerisCategories=function(i,query){const select=$("jfdNerisCategorySelect"+i);if(!select)return;const q=String(query||"").trim().toLowerCase();const matches=roots.filter(v=>!q||human(v).toLowerCase().includes(q)||v.toLowerCase().includes(q));const selected=select.value;select.innerHTML='<option value="">Select category...</option>'+matches.map(v=>'<option value="'+esc(v)+'">'+esc(human(v))+'</option>').join("");if(selected&&matches.includes(selected))select.value=selected;};
 window.jfdRenderActionControls=function(){
  const box=$("jfdActionControls");if(!box)return;
