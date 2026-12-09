@@ -2458,38 +2458,15 @@ async function editSavedReport(cad,reportId){
     if(!rep)return alert("Saved report not found.");
     if(rep.status==="submitted_to_neris")return alert("This report has already been submitted to NERIS. Editing the local copy does not correct the submitted record. Follow the NERIS correction process first.");
     if(rep.status!=="draft"&&profile?.app_role!=="admin")return alert("Administrator access is required to edit a finished report.");
-    const kind=rep.data?.rUnifiedIncidentReport?"general":String(rep.report_type||"").startsWith("pcr_")?"pcr":"fire";
+    // Every incident report draft must reopen in the current unified Incident-page form.
+    // Set the report ID before opening so the unified form loads this exact saved draft.
     const modal=ensureReportModal();
     modal.dataset.incidentId=String(d.incident_id||"");modal.dataset.cad=String(i.cad||cad);modal.dataset.standalone="";modal.dataset.reportId=String(rep.report_id||"");
     modal.classList.remove("hiddenx");
-    if(kind==="general")await window.jfdOpenGeneralReport(i,d,ur.data||[]);else await openIncidentReportForm(kind,i,d,ur.data||[]);
-    window.currentReportKind=kind;
-    window.applyPreviousReportValues(rep.data||{});
+    if(typeof window.jfdOpenGeneralReport!=="function")throw new Error("The current unified Incident Report form is unavailable. Please refresh the page and try again.");
+    await window.jfdOpenGeneralReport(i,d,ur.data||[]);
+    window.currentReportKind="general";
     modal.dataset.reportId=String(rep.report_id||"");
-    // Restore apparatus selections only from drafts saved by the explicit-checkbox workflow. Older drafts may contain every staffed apparatus due to the previous auto-fill behavior; require the officer to reselect the actual responding units instead.
-    const savedUnits=rep.data?.responseSelectionVersion===2&&Array.isArray(rep.data?.responding_apparatus)?rep.data.responding_apparatus:[];
-    savedUnits.filter(saved=>!saved.apparatus_id||Number(saved.apparatus_id)<=-1000).forEach(saved=>addUnassignedReportApparatus(saved));
-    savedUnits.forEach(saved=>{
-      const id=Number(saved.apparatus_id||0);if(!id)return;
-      const cb=document.querySelector('[data-report-apparatus-check="'+id+'"]');
-      if(cb&&!cb.checked){cb.checked=true;toggleReportApparatus(id,true);}
-    });
-    await new Promise(resolve=>setTimeout(resolve,150));
-    const rows=[...document.querySelectorAll(".report-response-unit")];
-    savedUnits.forEach((saved,idx)=>{
-      const row=rows.find(x=>Number(x.dataset.apparatusId)===Number(saved.apparatus_id||0))||rows[idx];if(!row)return;
-      Object.entries(saved.times||{}).forEach(([k,v])=>{
-        const p=jfdSplitCentralDateTime(v);const dateEl=row.querySelector('[data-report-unit-date="'+k+'"]'),timeEl=row.querySelector('[data-report-unit-time="'+k+'"]');
-        if(dateEl)dateEl.value=p.date||$("rDate")?.value||today();if(timeEl)timeEl.value=p.time||"";
-      });
-      if(saved.crew)row.dataset.crew=JSON.stringify(saved.crew);
-      syncReportUnitTimes(row);
-    });
-    if(Array.isArray(rep.data?.additional_personnel)){
-      const ids=new Set(rep.data.additional_personnel.map(Number));
-      document.querySelectorAll("[data-report-person]").forEach(x=>x.checked=ids.has(Number(x.dataset.reportPerson)));
-      const count=$("reportOffDutyCount");if(count)count.textContent=ids.size+" selected";
-    }
     closeSavedReportViewer();window.scrollTo({top:0,behavior:"smooth"});
   }catch(e){console.error("editSavedReport failed:",e);alert("Unable to open this saved report for editing: "+(e?.message||String(e)));}
 }
