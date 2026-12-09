@@ -111,7 +111,7 @@ input,select,textarea{width:100%;border:1px solid #cbd4dd;border-radius:7px;back
 <div class="field full" id="refusalDisclaimer" style="display:block"><div class="subhead">Refusal of Recommended Care / Transport</div><p class="note">By signing below, I acknowledge that the recommended medical evaluation, treatment, and/or transportation was explained to me; that I was advised of the potential risks and consequences of refusing, including worsening illness or injury, permanent disability, or death; and that I had an opportunity to ask questions. I understand that the patient’s condition may worsen and that I may call 911 if the condition changes or I reconsider. I voluntarily refuse the recommended care and/or transportation.</p><label>Patient / Parent / Guardian Touch Signature</label><canvas id="refusalSignature" width="760" height="180" style="width:100%;height:180px;border:1px solid #cbd4dd;border-radius:7px;background:#fff;touch-action:none"></canvas><div class="actions" style="margin-top:6px"><button type="button" onclick="clearSignature()">Clear Signature</button></div></div>
 </div><div class="actions" style="justify-content:flex-end;margin-top:12px"><button type="button" onclick="closePatient()">Cancel</button><button class="primary">Save Patient</button></div></form></div></div>
 <div class="modal" id="editPatientsModal"><div class="modal-card"><div class="modal-head"><b>Edit Patients</b><button type="button" onclick="closeEditPatients()">Close</button></div><div class="modal-form"><p class="note">Choose a patient to open and edit their saved details. Changes apply to that patient and will not create a duplicate.</p><div id="editPatientsList"></div><div class="actions" style="justify-content:flex-end;margin-top:12px"><button type="button" onclick="closeEditPatients()">Done</button><button type="button" class="primary" onclick="closeEditPatients();openPatient()">+ Add Patient</button></div></div></div></div>
-<script src="/js/neris-actions.js"></script>
+<script src="/js/neris-actions.js?v=20261209-1"></script>
 <script>
 const $=id=>document.getElementById(id);
 const patients=[],people=[],apparatus=[],staffedApparatusCatalog=[],vehicles=[],hazmats=[],casualties=[],exposures=[],rescueEntries=[],mitigationEntries=[],hazmatConsequenceEntries=[];let editingPatientIndex=-1;
@@ -303,6 +303,8 @@ function validate(){
  const mainSequence=['dispatch','enroute','onscene','cancelled','service'].filter(k=>String($(k).value||'').trim());let mainPrior=null;
  mainSequence.forEach(k=>{const t=stamp(dateFor(k),$(k).value);if(!Number.isFinite(t)){if(String($(k).value||'').trim())e.push(k+' time must use valid 24-hour HH:MM format.');return;}if(mainPrior!==null&&t<mainPrior)e.push(k+' time must not be earlier than the preceding incident response time. Check its date.');mainPrior=t;});
  if(!$('completedBy').value.trim())e.push('Completed By is required.');
+ const narrativeCandidates=[$('narrative').value,...patients.map(p=>p?.narrative||p?.careNarrative||'')];
+ if(!narrativeCandidates.some(v=>String(v||'').trim().length>=10))e.push('Enter at least 10 characters in the incident narrative or a PCR patient narrative.');
  if(!apparatus.length)e.push('At least one responding apparatus is required.');
  apparatus.forEach(a=>{
   const unit=a.name||a.unit_number||'Responding apparatus',dates=a.timeDates||{};
@@ -318,7 +320,8 @@ function validate(){
  if($('rNoActionTaken')?.checked&&!actionData.rNoActionReason)e.push('Select the NERIS reason no action was taken.');
  if(actionData.legacy_actions_unmapped?.length)e.push('Review and replace legacy action selections: '+actionData.legacy_actions_unmapped.join(', ')+'.');
  if(actionData.action_selection_incomplete?.length)e.push('Complete the required NERIS action details: '+actionData.action_selection_incomplete.join(', ')+'.');
- if($('call').value==='MVA'&&!vehicles.length)e.push('MVA requires at least one vehicle.');
+ const noEmergencyOrCancelled=(actionData.no_action_taken===true&&['NO_INCIDENT_FOUND','CANCELLED'].includes(String(actionData.rNoActionReason||'').trim().toUpperCase()))||!!String($('cancelled')?.value||'').trim()||(apparatus.length>0&&apparatus.every(a=>!!String(a.cancelled||'').trim()));
+ if($('call').value==='MVA'&&!vehicles.length&&!noEmergencyOrCancelled)e.push('MVA requires at least one vehicle unless no incident was found or the response was cancelled.');
  if(mutualAid.fd.length+mutualAid.nonfd.length>3)e.push('No more than three mutual-aid agencies may be documented.');
  return e;
 }
@@ -394,6 +397,7 @@ renderSecondaryIncidentTypes();
 
 <script id="jfdPermanentRmsHydration">
 window.jfdSandboxValidateRecord=function(){return validate();};
+window.jfdSandboxCollectRecord=function(){return record();};
 window.jfdSandboxInvalidTimes=function(){const re=/^([01][0-9]|2[0-3]):[0-5][0-9]$/,nodes=[...document.querySelectorAll('input[placeholder="HH:MM"],#dispatch,#enroute,#onscene,#service,#cancelled')];return nodes.filter(el=>String(el.value||"").trim()&&!re.test(String(el.value).trim())).map(el=>({id:el.id||el.getAttribute("placeholder")||"time",value:el.value}));};
 bindJfd24HourTimeInputs(document);
 window.addEventListener("message",function(ev){
