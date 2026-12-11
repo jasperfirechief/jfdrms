@@ -14,6 +14,37 @@ function safePdfText(value) {
 function safeDrawText(page, value, options) {
   return page["drawText"](safePdfText(value), options);
 }
+function signatureValue(patient, witness=false) {
+  const keys = witness
+    ? ["witnessSignature","witness_signature","witnessSignatureDataUrl","witness_signature_data_url","witnessSignatureImage","witness_signature_image"]
+    : ["signature","signatureData","signature_data","signatureDataUrl","signature_data_url","signatureImage","signature_image","patientSignature","patient_signature","patientSignatureDataUrl","patient_signature_data_url","refusalSignature","refusal_signature","refusalSignatureDataUrl","refusal_signature_data_url","signatureUrl","signature_url"];
+  for (const key of keys) {
+    let value = patient?.[key];
+    if (value && typeof value === "object" && !Buffer.isBuffer(value)) {
+      value = value.dataUrl || value.dataURL || value.src || value.url || value.base64 || value.data || value.image || value.value || "";
+    }
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
+async function embedSignature(pdf, value) {
+  if (!value) return null;
+  let raw = String(value).trim();
+  let bytes;
+  const dataUrl = raw.match(/^data:image\\/[^;,]+;base64,([\\s\\S]+)$/i);
+  if (dataUrl) bytes = Buffer.from(dataUrl[1].replace(/\\s/g,""), "base64");
+  else if (/^[A-Za-z0-9+/=\\s]+$/.test(raw) && raw.replace(/\\s/g,"").length > 100) {
+    bytes = Buffer.from(raw.replace(/\\s/g,""), "base64");
+  } else return null;
+  if (!bytes?.length || bytes.length > 2 * 1024 * 1024) return null;
+  try {
+    const png = await sharp(bytes, { limitInputPixels: 4000000 }).rotate().png().toBuffer();
+    return await pdf.embedPng(png);
+  } catch (error) {
+    console.warn("Unable to decode saved PCR signature image:", error?.message || error);
+    return null;
+  }
+}
 import { JFD_LOGO_JPG } from "./jfd-logo-data.js";
 import sharp from "sharp";
 
@@ -453,7 +484,8 @@ export async function makePdf(incident={},reports=[]){
     const nestedPatients=allReports.flatMap(r=>{
       const d=r?.data||{},sandbox=d.sandboxRecord||{};
       const p=Array.isArray(d.patients)&&d.patients.length?d.patients:sandbox.patients;
-      return Array.isArray(p)?p:[];
+      const completedBy=r?.completed_by||r?.completed_by_name||r?.report_by_name||r?.created_by_name||d.rCompletedBy||d.completedBy||d.reportCompletedBy||sandbox.rCompletedBy||"";
+      return Array.isArray(p)?p.map(patient=>({...patient,_pdfReportCompletedBy:patient?._pdfReportCompletedBy||completedBy})):[];
     });
     const pcrReports=allReports.filter(r=>String(r?.report_type||"").startsWith("pcr_"));
     const patientRecords=nestedPatients.length?nestedPatients:pcrReports.map(r=>r?.data||{});
@@ -577,7 +609,8 @@ let page,y,pageNo=0;
  const fire=(reports||[]).filter(r=>String(r?.report_type||"").startsWith("fire_"));
  const pcr=(reports||[]).filter(r=>String(r?.report_type||"").startsWith("pcr_"));
  const fd=fire[0]?.data||{};
- const patients=(reports||[]).flatMap(r=>{const d=r?.data||{};if(Array.isArray(d.patients)&&d.patients.length)return d.patients;return String(r?.report_type||"").startsWith("pcr_")?[d]:[];});
+ const report=fire[0]||pcr[0]||{};
+ const patients=(reports||[]).flatMap(r=>{const d=r?.data||{},completedBy=r?.completed_by||r?.completed_by_name||r?.report_by_name||r?.created_by_name||d.rCompletedBy||d.completedBy||d.reportCompletedBy||"";if(Array.isArray(d.patients)&&d.patients.length)return d.patients.map(p=>({...p,_pdfReportCompletedBy:p?._pdfReportCompletedBy||completedBy}));return String(r?.report_type||"").startsWith("pcr_")?[{...d,_pdfReportCompletedBy:completedBy}]:[];});
  const unitMap=new Map();
   for(const r of (reports||[])){
     const arr=Array.isArray(r?.data?.responding_apparatus)?r.data.responding_apparatus:[];
@@ -770,19 +803,19 @@ let page,y,pageNo=0;
        }
        safeDrawText(page,"PATIENT / GUARDIAN SIGNATURE",{x:m+10,y:cardY-2,font:F.bold,size:7,color:SLATE});
        page.drawLine({start:{x:m+10,y:cardY-42},end:{x:m+usable-10,y:cardY-42},thickness:.5,color:MID});
-       if(String(p.signature||"").startsWith("data:image/png")){
-         try{const bytes=Buffer.from(String(p.signature).split(",")[1],"base64"),img=await pdf.embedPng(bytes);page.drawImage(img,{x:m+12,y:cardY-39,width:210,height:30});}catch{}
-       }else safeDrawText(page,p.signatureName||p.refusalSigner||"Electronic signature recorded",{x:m+12,y:cardY-25,font:F.reg,size:8.5,color:NAVY});
-       if(p.signatureRefused){cardY-=52;safeDrawText(page,"WITNESS",{x:m+10,y:cardY-7,font:F.bold,size:7,color:SLATE});safeDrawText(page,pretty(p.witnessName||"Not recorded"),{x:m+94,y:cardY-7,font:F.reg,size:8.2,color:NAVY});if(String(p.witnessSignature||"").startsWith("data:image/png")){try{const wb=Buffer.from(String(p.witnessSignature).split(",")[1],"base64"),wi=await pdf.embedPng(wb);page.drawImage(wi,{x:m+12,y:cardY-42,width:190,height:27});}catch{}}}
+       const patientSignature=await embedSignature(pdf,signatureValue(p,false));
+       if(patientSignature){const dims=patientSignature.scale(1);const scale=Math.min(210/dims.width,30/dims.height);page.drawImage(patientSignature,{x:m+12,y:cardY-39+(30-dims.height*scale)/2,width:dims.width*scale,height:dims.height*scale});}
+       else safeDrawText(page,firstVal(p.signatureName,p.refusalSigner,p.patientSignatureName,"Signature image unavailable") ,{x:m+12,y:cardY-25,font:F.reg,size:8.5,color:NAVY});
+       if(p.signatureRefused||p.patientRefusedSignature){cardY-=52;safeDrawText(page,"WITNESS",{x:m+10,y:cardY-7,font:F.bold,size:7,color:SLATE});safeDrawText(page,pretty(p.witnessName||"Not recorded"),{x:m+94,y:cardY-7,font:F.reg,size:8.2,color:NAVY});const witnessImage=await embedSignature(pdf,signatureValue(p,true));if(witnessImage){const wd=witnessImage.scale(1),ws=Math.min(190/wd.width,27/wd.height);page.drawImage(witnessImage,{x:m+12,y:cardY-42+(27-wd.height*ws)/2,width:wd.width*ws,height:wd.height*ws});}}
        y=cardTop-cardHeight-8;
      }else if(hasVal(p.dispositionNarrative)||hasVal(p.transferNarrative)||hasVal(p.patientSignatureName)||hasVal(p.signatureName)||hasVal(p.provider)||hasVal(p.signature)){
        section("Disposition / Transfer");
        if(hasVal(p.dispositionNarrative)||hasVal(p.transferNarrative))field("Disposition Narrative",firstVal(p.dispositionNarrative,p.transferNarrative));
        if(hasVal(p.patientSignatureName)||hasVal(p.signatureName)||hasVal(p.provider))twoCol(["Patient / Representative",firstVal(p.patientSignatureName,p.signatureName)],["Provider",p.provider]);
-       if(String(p.signature||"").startsWith("data:image/png")){try{const bytes=Buffer.from(String(p.signature).split(",")[1],"base64"),img=await pdf.embedPng(bytes);ensure(54);section("Patient / Representative Touchpad Signature");page.drawImage(img,{x:m+8,y:y-42,width:210,height:30});y-=50;}catch{field("Patient / Representative Signature","Signature image was recorded but could not be rendered.");}}
+       const dispositionSignature=await embedSignature(pdf,signatureValue(p,false));if(dispositionSignature){ensure(54);section("Patient / Representative Touchpad Signature");const dd=dispositionSignature.scale(1),ds=Math.min(210/dd.width,30/dd.height);page.drawImage(dispositionSignature,{x:m+8,y:y-42+(30-dd.height*ds)/2,width:dd.width*ds,height:dd.height*ds});y-=50;}else if(hasVal(signatureValue(p,false)))field("Patient / Representative Signature","Saved signature image could not be decoded.");
      }
      section("Report Identification");
-     twoCol(["Patient Record","Patient "+(i+1)+" of "+patients.length],["Completed By",firstVal(p.completedBy,p.reportCompletedBy,fd.rCompletedBy,report.completed_by,report.completed_by_name,fd.completedBy)]);
+     twoCol(["Patient Record","Patient "+(i+1)+" of "+patients.length],["Completed By",firstVal(p.completedBy,p.reportCompletedBy,p.completed_by,p.completed_by_name,p._pdfReportCompletedBy,fd.rCompletedBy,fd.report_completed_by,report.completed_by,report.completed_by_name,report.report_by_name,fd.completedBy)]);
      if(Array.isArray(fd.validationAcknowledgements)&&fd.validationAcknowledgements.length)field("Required Information Acknowledged as Unavailable",fd.validationAcknowledgements);
 
      currentTitle="PATIENT CARE REPORT";
