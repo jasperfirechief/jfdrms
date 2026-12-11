@@ -1932,6 +1932,20 @@ window.jfdReportEditSession=null;
 function jfdCloneReportValue(value){return value==null?value:JSON.parse(JSON.stringify(value));}
 function jfdBeginReportEditSession(cad,reportId,original,standalone=false){window.jfdReportEditSession={cad:String(cad||""),reportId:String(reportId||""),original:original?jfdCloneReportValue(original):null,existed:!!original,standalone:!!standalone};}
 async function cancelReportEditing(){
+ const saveBeforeCancel=confirm("Do you want to save before cancelling?");
+ if(saveBeforeCancel){
+  try{
+   const frame=$("jfdPermanentSandboxFrame");
+   if(frame&&frame.style.display!=="none"&&frame.contentWindow&&typeof frame.contentWindow.jfdSandboxCollectRecord==="function"){
+    await window.jfdSaveSandboxDraft(frame.contentWindow.jfdSandboxCollectRecord());
+   }else{
+    await saveReportDraft(window.currentReportKind||"fire",true);
+   }
+  }catch(e){alert("The draft could not be saved, so the report remains open. "+(e?.message||String(e)));return;}
+  closeReportModal();
+  if(typeof loadIncidents==="function"){try{await loadIncidents()}catch(e){console.warn("Incident refresh after save-and-cancel failed",e)}}
+  return;
+ }
  const session=window.jfdReportEditSession;
  if(window.jfdReportAutosaveTimer){clearTimeout(window.jfdReportAutosaveTimer);window.jfdReportAutosaveTimer=null;}
  if(window.jfdReportAutosavePromise){await window.jfdReportAutosavePromise;window.jfdReportAutosavePromise=null;}
