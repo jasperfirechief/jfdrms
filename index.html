@@ -3898,7 +3898,7 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
     // The response-unit rows are the authoritative selection state. A row is created only
     // when an apparatus checkbox is selected and is removed when it is unselected.
     // Do NOT use generic CAD/Active911 unit rows or a page-wide checkbox query here.
-    const responseRows=[...($("reportResponseUnits")?.querySelectorAll(".report-response-unit[data-report-response-selected='true']")||[])];
+    const responseRows=[...document.querySelectorAll("#reportResponseUnits .report-response-unit[data-report-response-selected='true'],#reportUnassignedCrewSelections .report-response-unit[data-report-response-selected='true']")];
     data.responding_apparatus=responseRows.map(row=>{
       const apId=Number(row.dataset.apparatusId||0);
       const name=row.querySelector("[data-report-unit-number]")?.value||row.querySelector("b")?.textContent?.trim()||"";
