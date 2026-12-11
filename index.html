@@ -3139,8 +3139,12 @@ async function validateAndFinishReport(kind){
     if(!String(data.rCall||data.rCallType||data.callType||"").trim())missingBasics.push("Call type");
     if(!String(data.rPrimaryIncidentType||data.primaryIncidentType||"").trim())missingBasics.push("Primary incident type");
     if(missingBasics.length)return alert("This report remains a draft. Complete the following before finishing:\\n\\n"+missingBasics.join("\\n"));
-    const narrativeCandidates=[data.rNarrative,data.narrative,...(Array.isArray(data.patients)?data.patients.map(p=>p?.narrative||p?.careNarrative||""):[])];
-    if(!narrativeCandidates.some(v=>String(v||"").trim().length>=10))return alert("This report remains a draft. Enter at least 10 characters in the incident narrative or a PCR patient narrative.");
+    const narrativeCandidates=kind==="pcr"
+      ?[data.rNarrative,data.narrative,...(Array.isArray(data.patients)?data.patients.map(p=>p?.narrative||p?.careNarrative||""):[])]
+      :[data.rNarrative,data.narrative];
+    if(!narrativeCandidates.some(v=>String(v||"").trim().length>=10))return alert(kind==="pcr"
+      ?"This PCR remains a draft. Enter at least 10 characters in the PCR narrative or a patient narrative."
+      :"This incident report remains a draft. Enter at least 10 characters in the incident narrative.");
     if(data.action_taken!==true&&data.no_action_taken!==true)return alert("This report remains a draft. Select Yes or No for Action Taken.");
     if(kind==="pcr"){
       const patientRows=Array.isArray(data.patients)?data.patients:[];
@@ -3957,9 +3961,10 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
       });
     }
     if(!data.rNarrative)errors.push("Narrative is required.");
-    const generalMedical=kind==="general"&&String(data.rPrimaryIncidentType||"").startsWith("MEDICAL|");
-    if(kind==="pcr"||(kind==="general"&&Array.isArray(data.patients)&&data.patients.length)||generalMedical){
-      if((kind==="pcr"||generalMedical)&&!(data.patients||[]).length)errors.push("At least one patient is required for a medical incident report.");
+    // Patient-care fields belong to PCRs only. A medical incident report must
+    // never require a separate PCR or patient details to pass incident validation.
+    if(kind==="pcr"){
+      if(!(data.patients||[]).length)errors.push("At least one patient is required for a PCR.");
       (data.patients||[]).forEach((p,i)=>{
         if(!p.name)errors.push("Patient "+(i+1)+": patient name is required.");
         if(!p.chief)errors.push("Patient "+(i+1)+": chief complaint is required.");
