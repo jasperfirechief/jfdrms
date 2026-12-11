@@ -2501,19 +2501,21 @@ async function editSavedReport(cad,reportId){
     window.applyPreviousReportValues(rep.data||{});
     modal.dataset.reportId=String(rep.report_id||"");
     // Restore apparatus selections only from drafts saved by the explicit-checkbox workflow. Older drafts may contain every staffed apparatus due to the previous auto-fill behavior; require the officer to reselect the actual responding units instead.
+    // Load both picker lists before restoring the saved selection. A unit without
+    // a staffed checkbox belongs in the separate unassigned-apparatus picker.
+    await loadShiftAssignedReportApparatus();
+    await loadUnassignedReportApparatus();
     const savedUnits=rep.data?.responseSelectionVersion===2&&Array.isArray(rep.data?.responding_apparatus)?rep.data.responding_apparatus:[];
-    for(const saved of savedUnits.filter(saved=>Number(saved.apparatus_id||0)<=-1000)){
-      await Promise.resolve(addUnassignedReportApparatus(saved));
-    }
     for(const saved of savedUnits){
-      const id=Number(saved.apparatus_id||0);if(!id||id<=-1000)continue;
-      const cb=document.querySelector('[data-report-apparatus-check="'+id+'"]');
-      if(cb&&!cb.checked){cb.checked=true;await Promise.resolve(toggleReportApparatus(id,true));}
+      const id=Number(saved.apparatus_id||0);if(!id)continue;
+      const assigned=document.querySelector('[data-report-apparatus-check="'+id+'"]');
+      const unassigned=document.querySelector('[data-report-unassigned-apparatus][value="'+id+'"]');
+      if(assigned&&!assigned.checked){assigned.checked=true;toggleReportApparatus(id,true);}
+      else if(unassigned&&!unassigned.checked){unassigned.checked=true;toggleUnassignedReportApparatus(id,true);}
     }
-    // Wait for asynchronously rendered response rows before restoring crew and time fields.
-    for(let attempt=0;attempt<20&&!savedUnits.every(saved=>document.querySelector('.report-response-unit[data-apparatus-id="'+Number(saved.apparatus_id||0)+'"]'));attempt++){
-      await new Promise(resolve=>setTimeout(resolve,50));
-    }
+    // Let the row and crew refresh settle before restoring the exact saved values.
+    await new Promise(resolve=>setTimeout(resolve,150));
+    await refreshReportApparatusCrews($("rDate")?.value||today());
     const rows=[...document.querySelectorAll(".report-response-unit")];
     savedUnits.forEach((saved,idx)=>{
       const row=rows.find(x=>Number(x.dataset.apparatusId)===Number(saved.apparatus_id||0))||rows[idx];if(!row)return;
