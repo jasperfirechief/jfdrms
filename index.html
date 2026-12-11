@@ -2495,11 +2495,11 @@ async function editSavedReport(cad,reportId){
     if(rep.status==="draft"&&profile?.app_role!=="admin"&&profile?.app_role!=="officer"&&!canOps()&&String(rep.created_by||"")!==String(me?.id||""))return alert("You may reopen your own saved draft outside your on-duty access window. Another member's draft can be opened while you are on duty or within the two-hour grace period.");
     if(rep.status==="submitted_to_neris")return alert("This report has already been submitted to NERIS. Editing the local copy does not correct the submitted record. Follow the NERIS correction process first.");
     if(rep.status!=="draft"&&profile?.app_role!=="admin")return alert("Administrator access is required to edit a finished report.");
-    const kind=String(rep.report_type||"").startsWith("pcr_")?"pcr":"general";
+    const kind=String(rep.report_type||"").startsWith("pcr_")?"pcr":"fire";
     const modal=ensureReportModal();
     modal.dataset.incidentId=String(d.incident_id||"");modal.dataset.cad=String(i.cad||cad);modal.dataset.standalone="";modal.dataset.reportId=String(rep.report_id||"");
     modal.classList.remove("hiddenx");
-    if(kind==="general")await window.jfdOpenGeneralReport(i,d,ur.data||[]);else await openIncidentReportForm(kind,i,d,ur.data||[]);
+    await openIncidentReportForm(kind,i,d,ur.data||[]);
     window.currentReportKind=kind;
     window.applyPreviousReportValues(rep.data||{});
     modal.dataset.reportId=String(rep.report_id||"");
@@ -3024,16 +3024,18 @@ function buildNerisPayload(data){
 
   const primaryUse=data.rPrimaryUse||"";
   const secondaryUse=data.rSecondaryUse||"";
-  const parseUse=v=>{const p=String(v||"").split("||");return p.length===2?{use_type:p[0],use_subtype:p[1]}:null};
+  const parseUse=v=>{
+    const p=String(v||"").split("||").filter(Boolean);
+    if(!p.length)return null;
+    return {use_type:p[0],...(p.length>1?{use_subtype:p.slice(1).join("||")}:{})};
+  };
   const usePrimary=parseUse(primaryUse),useSecondary=parseUse(secondaryUse);
   const locationUse={};
-  if(usePrimary)locationUse.use_type=primaryUse;
-  if(useSecondary)locationUse.secondary_use=secondaryUse;
-  if(data.rLocationInUse){
-    locationUse.in_use={in_use:data.rLocationInUse==="Yes"};
-    if(data.rUsedAsIntended==="Yes"||data.rUsedAsIntended==="No")locationUse.in_use.intended=data.rUsedAsIntended==="Yes";
-  }
-  if(data.rVacancy)locationUse.vacancy_cause=data.rVacancy;
+  if(usePrimary){locationUse.use_type=usePrimary.use_type;if(usePrimary.use_subtype)locationUse.use_subtype=usePrimary.use_subtype;}
+  if(useSecondary){locationUse.use_secondary=true;locationUse.use_type_secondary=useSecondary.use_type;if(useSecondary.use_subtype)locationUse.use_subtype_secondary=useSecondary.use_subtype;}
+  if(data.rLocationInUse==="Yes"||data.rLocationInUse==="No")locationUse.use_status=data.rLocationInUse==="Yes";
+  if(data.rUsedAsIntended==="Yes"||data.rUsedAsIntended==="No")locationUse.use_intended=data.rUsedAsIntended==="Yes";
+  if(data.rVacancy)locationUse.use_vacancy=data.rVacancy;
   if(Object.keys(locationUse).length)payload.base.location_use=locationUse;
 
   const actions=Array.isArray(data.actions_taken)?data.actions_taken.filter(Boolean):[];
@@ -3660,7 +3662,15 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
   }
   function jfdNerisActionLeafOptions(){
     const all=window.NERIS_ACTION_TACTICS||[];
-    return all.filter(o=>!all.some(other=>other.value!==o.value&&String(other.value).startsWith(String(o.value)+"||")));
+    return all.filter(o=>{
+      const value=String(o.value);
+      const descendants=all.filter(other=>other.value!==o.value&&String(other.value).startsWith(value+"||"));
+      if(!descendants.length)return true;
+      // NERIS accepts Ventilation and Search Structure at their action level;
+      // the timing suffix is optional, not a required third selection.
+      const parts=value.split("||");
+      return parts.length===2&&descendants.every(other=>["PRIOR_TO_SUPPRESSION","DURING_SUPPRESSION","POST_SUPPRESSION"].includes(String(other.value).split("||").at(-1)));
+    });
   }
   function jfdActionCategoryLabel(category){
     const first=(window.NERIS_ACTION_TACTICS||[]).find(o=>String(o.value).split("||")[0]===category);
@@ -3934,7 +3944,12 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
     window.jfdIncidentTypes=(data.incident_types||[]).slice(1);window.jfdRenderIncidentTypes?.();
     window.jfdAids={fd:data.aid_records||[],nonfd:data.nonfd_aid_records||[]};window.jfdRenderAids?.();
     window.jfdRepeats={exposures:data.exposures||[],casualties:data.casualties||[],vehicles:data.vehicles||[],hazards:data.hazards||[],rescues:data.rescues||[]};
-    ["exposures","casualties","vehicles","hazards","rescues"].forEach(jfdRenderRepeats);window.jfdSelectedNerisActions=Array.isArray(data.actions_taken)?data.actions_taken.slice():[];window.jfdLoadLegacyNerisActions?.(data);window.jfdBlsDefaultApplied=false;window.jfdRenderActionControls?.();
+    ["exposures","casualties","vehicles","hazards","rescues"].forEach(jfdRenderRepeats);
+    // Radio inputs are not restored by their element IDs; explicitly restore the
+    // mutually-exclusive action choice before loading and rendering saved actions.
+    if($("rActionTaken"))$("rActionTaken").checked=data.action_taken===true;
+    if($("rNoActionTaken"))$("rNoActionTaken").checked=data.no_action_taken===true;
+    window.jfdSelectedNerisActions=Array.isArray(data.actions_taken)?data.actions_taken.slice():[];window.jfdLoadLegacyNerisActions?.(data);window.jfdBlsDefaultApplied=false;window.jfdRenderActionControls?.();
     if(data.actions_taken?.length){setTimeout(()=>[...document.querySelectorAll("input[name='rActionsTaken']")].forEach(x=>x.checked=data.actions_taken.includes(x.value)),0);}
   };
   window.validateReportForNeris=function(data,apiChecked,currentKind=window.currentReportKind,allowActionIssues=false){
