@@ -2298,8 +2298,7 @@ function startStandaloneReport(kind){
   $("reportChooser").classList.add("hiddenx");$("incidentReportForm").classList.remove("hiddenx");
   $("reportModalTitle").textContent=kind==="fire"?"Fire Incident Report":"Patient Care Report";
   $("reportModalSub").textContent="";$("reportModalChrome")?.classList.add("hiddenx");$("reportFormClose")?.classList.remove("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");
-  $("incidentReportForm").innerHTML=kind==="fire"?window.fireReportForm(i,d,meta,[]):window.pcrReportForm(i,d,meta,[]);
-  jfdSearchableSelects();
+  renderUnifiedReportMarkup(kind,i,d,meta,[]);
   bindReportForm(kind); try{refreshReportApparatusCrews(iDateForReport(i.dispatch_time)).catch(e=>console.error("Report apparatus refresh failed",e));}catch(e){console.error("Report apparatus refresh failed",e);} $("rDate")?.addEventListener("change",()=>{loadShiftAssignedReportApparatus().catch(console.error);loadUnassignedReportApparatus().catch(console.error);refreshReportApparatusCrews($("rDate").value);});
   }catch(e){
     console.error("Standalone report open failed",e);
@@ -2372,7 +2371,8 @@ async function createIncidentReportByCad(cad){
   const m=ensureReportModal();m.dataset.incidentId=String(dr.data.incident_id);m.dataset.cad=String(r.data.cad||cad);m.dataset.standalone="";m.classList.remove("hiddenx");renderReportChooser(r.data,dr.data,ur.data||[]);
 }
 
-async function openIncidentReportForm(kind,i,d,unitRows=[]){window.jfdSelectedNerisActions=[];window.jfdBlsDefaultApplied=false;window.currentReportKind=kind;const m=ensureReportModal();m.dataset.standalone="";$("reportChooser").classList.add("hiddenx");$("incidentReportForm").classList.remove("hiddenx");$("reportModalTitle").textContent=kind==="fire"?"Fire Incident Report":"Patient Care Report";$("reportModalSub").textContent="";$("reportModalChrome")?.classList.add("hiddenx");$("reportFormClose")?.classList.remove("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");const stationNames=[...new Set((unitRows||[]).map(u=>u.station_snapshot).filter(Boolean))].join(", ");const meta={station:stationNames,officer:"",crew:"",units:(unitRows||[]).map(u=>u.unit_number_snapshot).filter(Boolean).join(", "),lat:i.latitude??"",lng:i.longitude??"",shift:$("staffShift")?.value||""};$("incidentReportForm").innerHTML=kind==="fire"?window.fireReportForm(i,d,meta,unitRows):window.pcrReportForm(i,d,meta,unitRows);jfdSearchableSelects();syncReportDispatchFromCad(i);window.clearManualResponseSelection();bindReportForm(kind);try{await refreshReportApparatusCrews(iDateForReport(i.dispatch_time));}catch(e){console.error("Report apparatus refresh failed",e)}$("rDate")?.addEventListener("change",()=>{loadShiftAssignedReportApparatus().catch(console.error);loadUnassignedReportApparatus().catch(console.error);refreshReportApparatusCrews($("rDate").value);});}
+function renderUnifiedReportMarkup(kind,i,d,meta,unitRows=[]){const target=$("incidentReportForm");if(!target)throw new Error("The shared incident report form container is unavailable.");target.innerHTML=kind==="fire"?window.fireReportForm(i,d,meta,unitRows):window.pcrReportForm(i,d,meta,unitRows);jfdSearchableSelects();return target;}
+async function openIncidentReportForm(kind,i,d,unitRows=[]){window.jfdSelectedNerisActions=[];window.jfdBlsDefaultApplied=false;window.currentReportKind=kind;const m=ensureReportModal();m.dataset.standalone="";$("reportChooser").classList.add("hiddenx");$("incidentReportForm").classList.remove("hiddenx");$("reportModalTitle").textContent=kind==="fire"?"Fire Incident Report":"Patient Care Report";$("reportModalSub").textContent="";$("reportModalChrome")?.classList.add("hiddenx");$("reportFormClose")?.classList.remove("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");const stationNames=[...new Set((unitRows||[]).map(u=>u.station_snapshot).filter(Boolean))].join(", ");const meta={station:stationNames,officer:"",crew:"",units:(unitRows||[]).map(u=>u.unit_number_snapshot).filter(Boolean).join(", "),lat:i.latitude??"",lng:i.longitude??"",shift:$("staffShift")?.value||""};renderUnifiedReportMarkup(kind,i,d,meta,unitRows);syncReportDispatchFromCad(i);window.clearManualResponseSelection();bindReportForm(kind);try{await refreshReportApparatusCrews(iDateForReport(i.dispatch_time));}catch(e){console.error("Report apparatus refresh failed",e)}$("rDate")?.addEventListener("change",()=>{loadShiftAssignedReportApparatus().catch(console.error);loadUnassignedReportApparatus().catch(console.error);refreshReportApparatusCrews($("rDate").value);});}
 
 function iDateForReport(v){if(!v)return today();const p=jfdSplitCentralDateTime(v);return p.date||today()}
 async function startIncidentReport(kind){
@@ -2402,7 +2402,7 @@ async function startIncidentReport(kind){
   $("reportChooser").classList.add("hiddenx");$("incidentReportForm").classList.remove("hiddenx");
   $("reportModalTitle").textContent=kind==="fire"?"Fire Incident Report":"Patient Care Report";
   $("reportModalSub").textContent="";$("reportModalChrome")?.classList.add("hiddenx");$("reportFormClose")?.classList.remove("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");
-  $("incidentReportForm").innerHTML=kind==="fire"?window.fireReportForm(i,d,meta,unitRows):window.pcrReportForm(i,d,meta,unitRows);
+  renderUnifiedReportMarkup(kind,i,d,meta,unitRows);
   if(pendingAdditionalType && $("rPrimaryIncidentType")) $("rPrimaryIncidentType").value=pendingAdditionalType;
   if(String($("reportModal").dataset.requireAdditionalType||"")==="1" && $("rPrimaryIncidentType")){
     const primary=$("rPrimaryIncidentType"), label=primary.closest("label")?.querySelector("span");
