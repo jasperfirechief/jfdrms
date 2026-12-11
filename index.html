@@ -3706,7 +3706,7 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
     h+=reportResponseSection({dispatch_incident_number:d?.rDispatchIncidentNumber||d?.dispatch_incident_number||i.cad||"",call_arrival:d?.rCallArrival||d?.call_arrival||i.dispatch_time,call_answered:d?.rCallAnswered||d?.call_answered||i.dispatch_time,call_create:d?.rCallCreate||d?.call_create||i.dispatch_time,dispatch_time:d?.rDispatch||d?.dispatch_time||i.dispatch_time});
     h+=card("Incident & Location Details",'<div class="grid md:grid-cols-2 gap-3">'+
       jfdNerisSelect("rLocationType","Location Type",NERIS_LOCATION_TYPES,d?.rLocationType||d?.location_type||d?.sandboxRecord?.incident?.locationType||"")+
-      jfdNerisSelect("rPrimaryUse","Primary Location Use",NERIS_LOCATION_USES,d?.rPrimaryUse||d?.primary_use||((d?.primary_use_type&&d?.primary_use_subtype)?(d.primary_use_type+"||"+d.primary_use_subtype):d?.primary_use_type)||"","md:col-span-2")+
+      jfdNerisSelect("rPrimaryUse","Primary Location Use",NERIS_LOCATION_USES,d?.rPrimaryUse||d?.primary_use||((d?.primary_use_type&&d?.primary_use_subtype)?(d.primary_use_type+"||"+d.primary_use_subtype):d?.primary_use_type)||NERIS_LOCATION_USES.find(x=>x.label===d?.sandboxRecord?.locationDetails?.primaryUse)?.value||"","md:col-span-2")+
       select("rLocationInUse","Location In Use",["Yes","No"],d?.location_in_use||d?.use_status||"")+
       select("rUsedAsIntended","Used as Intended",["Yes","No"],d?.used_as_intended||d?.use_intended||"")+
       jfdNerisSelect("rVacancy","Vacancy Reason",NERIS_VACANCY_TYPES,d?.vacancy_reason||d?.cause_for_vacancy||"")+
