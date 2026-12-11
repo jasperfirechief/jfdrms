@@ -29,12 +29,12 @@ function signatureValue(patient, witness=false) {
 }
 async function embedSignature(pdf, value) {
   if (!value) return null;
-  let raw = String(value).trim();
+  const raw = String(value).trim();
   let bytes;
-  const dataUrl = raw.match(/^data:image\\/[^;,]+;base64,([\\s\\S]+)$/i);
-  if (dataUrl) bytes = Buffer.from(dataUrl[1].replace(/\\s/g,""), "base64");
-  else if (/^[A-Za-z0-9+/=\\s]+$/.test(raw) && raw.replace(/\\s/g,"").length > 100) {
-    bytes = Buffer.from(raw.replace(/\\s/g,""), "base64");
+  const dataUrl = raw.match(/^data:image\/[^;,]+;base64,([\s\S]+)$/i);
+  if (dataUrl) bytes = Buffer.from(dataUrl[1].replace(/\s/g, ""), "base64");
+  else if (/^[A-Za-z0-9+/=\s]+$/.test(raw) && raw.replace(/\s/g, "").length > 100) {
+    bytes = Buffer.from(raw.replace(/\s/g, ""), "base64");
   } else return null;
   if (!bytes?.length || bytes.length > 2 * 1024 * 1024) return null;
   try {
