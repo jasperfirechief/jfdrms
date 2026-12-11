@@ -1329,23 +1329,22 @@ window.adminSubmitReport=async function(cad,idx){
   if(String(rep.report_type||"").startsWith("pcr_")&&!jfdPcrIsMedical(rep))return alert("This Patient Care Report is classified as non-medical. It is retained for department records only and cannot be sent to NERIS.");
   if(!jfdReportNeedsNeris(rep))return alert("This report is not a finished, unsubmitted NERIS report. Drafts and reports already accepted by NERIS cannot be submitted.");
   const actionData=rep.data||{};
-  const allowedActions=new Set((window.NERIS_ACTION_TACTICS||[]).map(x=>x.value));
-  const selectedActions=Array.isArray(actionData.actions_taken)?actionData.actions_taken:[];
-  const invalidActions=selectedActions.filter(x=>!allowedActions.has(String(x)));
-  if(Array.isArray(actionData.legacy_actions_unmapped)&&actionData.legacy_actions_unmapped.length)return alert("This report still has previous action selections that have not been reviewed: "+actionData.legacy_actions_unmapped.join(", ")+". Edit the report and resolve them before submitting.");
-  if(Array.isArray(actionData.action_selection_incomplete)&&actionData.action_selection_incomplete.length)return alert("Complete every selected NERIS action and sub-action before submitting: "+actionData.action_selection_incomplete.join(", ")+".");
-  if(invalidActions.length)return alert("This saved report still has legacy or invalid action selections: "+invalidActions.join(", ")+". Open Edit Report, replace them with the new NERIS action choices, save, and then submit.");
-  if(actionData.action_taken===true&&(!selectedActions.length||actionData.no_action_taken===true))return alert("Open Edit Report and select the actual NERIS action or actions taken.");
-  if(actionData.no_action_taken===true&&!actionData.rNoActionReason)return alert("Open Edit Report and select the NERIS reason no action was taken.");
-  if(actionData.action_taken!==true&&actionData.no_action_taken!==true)return alert("Open Edit Report and answer Was action taken? Yes or No.");
+  const isPcrReport=String(rep.report_type||"").startsWith("pcr_");
+  const actionSourceData=isPcrReport&&actionData.action_taken===undefined&&actionData.no_action_taken===undefined
+    ?(reports.find(x=>!String(x?.report_type||"").startsWith("pcr_")&&(x?.data?.action_taken!==undefined||x?.data?.no_action_taken!==undefined))?.data||actionData)
+    :actionData;
+  const actionErrors=isPcrReport&&actionSourceData===actionData?[]:(window.jfdValidateNerisActionData?.(actionSourceData)||[]);
+  const submitAsIs=actionErrors.length>0;
+  if(submitAsIs&&!confirm("This report contains previous NERIS action selections that are incomplete or unmapped:\n\n"+actionErrors.join("\n")+"\n\nSubmit this saved report to NERIS AS-IS anyway? NERIS may reject it. This override does not bypass other required report information."))return;
   const details=await db.from("incident_details").select("*").eq("cad",cad).maybeSingle();
   if(details.error)return alert(details.error.message);
   const incidentId=Number(details.data?.incident_id||0)||null;
   if(!incidentId)return alert("Incident detail record not found.");
   const duplicateCheck=await db.rpc("neris_report_already_submitted",{p_incident_id:incidentId,p_report_id:String(rep.report_id||"")});if(duplicateCheck.error)throw new Error("Could not verify whether NERIS already accepted this report: "+duplicateCheck.error.message);if(duplicateCheck.data===true)return alert("NERIS already has an accepted submission for this report. It will not be sent again.");
-  const validation=await validateIncidentForNeris(String(rep.report_type||"").startsWith("pcr_")?"pcr":"fire",rep.data,incidentId,cad);
+  const validation=await validateIncidentForNeris(isPcrReport?"pcr":"fire",rep.data,incidentId,cad,submitAsIs);
   if(!validation.ok)return alert("NERIS review cannot proceed until these required fields are completed:\n\n"+validation.errors.join("\n"));
-  if(!confirm("Validation passed. Submit this report to NERIS?"))return;
+  if(!submitAsIs&&!confirm("Validation passed. Submit this report to NERIS?"))return;
+  if(submitAsIs&&!confirm("Final confirmation: submit this report to NERIS AS-IS?"))return;
 
   const allReportData=reports.map(x=>x?.data||{});
   const nonPcrReportData=reports.filter(x=>!String(x?.report_type||"").startsWith("pcr_")).map(x=>x?.data||{});
@@ -1390,7 +1389,7 @@ function jfdValidateResponseChronology(times,labels,fallbackDate,prefix){
   for(const [key,label] of labels){const value=times?.[key];if(!String(value||"").trim())continue;const stamp=jfdResponseTimeEpoch(value,fallbackDate);if(stamp===null){errors.push(prefix+label+" time must use a valid date and 24-hour HH:MM format.");continue;}if(previous!==null&&stamp<previous)errors.push(prefix+label+" time is earlier than the preceding response event. Check the event date.");previous=stamp;}
   return errors;
 }
-async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
+async function validateIncidentForNeris(currentKind,currentData,incidentId,cad,allowActionIssues=false){
   if(!incidentId)return {ok:false,errors:["This report must be attached to an incident before it can be finished."],warnings:[]};
   const ir=await db.from("incidents").select("cad").eq("cad",cad||"").maybeSingle();
   if(ir.error)throw new Error(ir.error.message);
@@ -1398,7 +1397,8 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   const dr=await db.from("incident_details").select("incident_id").eq("incident_id",incidentId).maybeSingle();
   if(dr.error)throw new Error(dr.error.message);
   if(!dr.data)return {ok:false,errors:["Incident detail record not found."],warnings:[]};
-  // No RMS-side NERIS content validation. NERIS decides acceptance at submission.
+  const local=window.validateReportForNeris?.(currentData,false,currentKind,allowActionIssues);
+  if(local&&!local.ok)return {ok:false,errors:local.errors||["Complete the required report information."],warnings:[]};
   return {ok:true,errors:[],warnings:[],details:null};
 }
 async function validateNerisPayloadWithApi(data){
@@ -3927,18 +3927,33 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
     ["exposures","casualties","vehicles","hazards","rescues"].forEach(jfdRenderRepeats);window.jfdSelectedNerisActions=Array.isArray(data.actions_taken)?data.actions_taken.slice():[];window.jfdLoadLegacyNerisActions?.(data);window.jfdBlsDefaultApplied=false;window.jfdRenderActionControls?.();
     if(data.actions_taken?.length){setTimeout(()=>[...document.querySelectorAll("input[name='rActionsTaken']")].forEach(x=>x.checked=data.actions_taken.includes(x.value)),0);}
   };
-  window.validateReportForNeris=function(data,apiChecked){
-    const errors=[];
+  window.validateReportForNeris=function(data,apiChecked,currentKind=window.currentReportKind,allowActionIssues=false){
+    const errors=[],kind=currentKind||window.currentReportKind;
     if(!data.rCad&&!$("reportModal")?.dataset.cad)errors.push("Incident/CAD number is required.");
     if(!data.rPrimaryIncidentType&&!data.rNerisType)errors.push("Primary incident type is required.");
     if(!data.rLocation)errors.push("Incident location is required.");
+    if(kind==="fire"){
+      if(!data.rLocationType)errors.push("Location Type is required.");
+      if(!data.rPrimaryUse)errors.push("Primary Location Use is required.");
+      if(!allowActionIssues)errors.push(...(window.jfdValidateNerisActionData?.(data)||[]));
+    }
     if(!data.rCallArrival||!data.rCallAnswered||!data.rCallCreate)errors.push("Call Arrival, Call Answered, and Call Create are required.");
     else if(new Date(data.rCallArrival)>new Date(data.rCallAnswered)||new Date(data.rCallAnswered)>new Date(data.rCallCreate))errors.push("Call times must be Call Arrival ≤ Call Answered ≤ Call Create.");
     if(!(data.responding_apparatus||[]).some(x=>x.unit_number))errors.push("At least one responding department unit is required.");
+    if(kind==="fire"){
+      (data.responding_apparatus||[]).forEach(unit=>{
+        const t=unit?.times||{},cancelled=!!String(t.cancelled||"").trim(),enroute=!!String(t.enroute||"").trim(),onscene=!!String(t.on_scene||"").trim(),inservice=!!String(t.in_service||t.clear||"").trim();
+        if(!String(t.dispatch||"").trim())errors.push((unit.unit_number||"Responding apparatus")+": Dispatch time is required.");
+        if(cancelled){if(onscene||inservice)errors.push((unit.unit_number||"Responding apparatus")+": Cancelled responses cannot also have On Scene or In Service times.");}
+        else if(!enroute||!onscene||!inservice)errors.push((unit.unit_number||"Responding apparatus")+": enter Dispatch, En Route, On Scene, and In Service, or Dispatch with Cancelled and optional En Route.");
+        const sequence=cancelled?[["dispatch","Dispatch"],["enroute","En Route"],["cancelled","Cancelled"]]:[["dispatch","Dispatch"],["enroute","En Route"],["on_scene","On Scene"],["in_service","In Service"]];
+        errors.push(...jfdValidateResponseChronology(t,sequence,data.rDate||today(),(unit.unit_number||"Responding apparatus")+": "));
+      });
+    }
     if(!data.rNarrative)errors.push("Narrative is required.");
-    const generalMedical=window.currentReportKind==="general"&&String(data.rPrimaryIncidentType||"").startsWith("MEDICAL|");
-    if(window.currentReportKind==="pcr"||(window.currentReportKind==="general"&&Array.isArray(data.patients)&&data.patients.length)||generalMedical){
-      if((window.currentReportKind==="pcr"||generalMedical)&&!(data.patients||[]).length)errors.push("At least one patient is required for a medical incident report.");
+    const generalMedical=kind==="general"&&String(data.rPrimaryIncidentType||"").startsWith("MEDICAL|");
+    if(kind==="pcr"||(kind==="general"&&Array.isArray(data.patients)&&data.patients.length)||generalMedical){
+      if((kind==="pcr"||generalMedical)&&!(data.patients||[]).length)errors.push("At least one patient is required for a medical incident report.");
       (data.patients||[]).forEach((p,i)=>{
         if(!p.name)errors.push("Patient "+(i+1)+": patient name is required.");
         if(!p.chief)errors.push("Patient "+(i+1)+": chief complaint is required.");
