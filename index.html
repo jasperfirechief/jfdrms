@@ -1399,6 +1399,12 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad,a
   if(!dr.data)return {ok:false,errors:["Incident detail record not found."],warnings:[]};
   const local=window.validateReportForNeris?.(currentData,false,currentKind,allowActionIssues);
   if(local&&!local.ok)return {ok:false,errors:local.errors||["Complete the required report information."],warnings:[]};
+  // Validate fire incident payloads against NERIS before they can enter the review queue.
+  // An explicit admin "Submit As-Is" override skips this diagnostic check for legacy action data.
+  if(currentKind==="fire"&&!allowActionIssues){
+    const nerisCheck=await validateNerisPayloadWithApi(currentData);
+    if(!nerisCheck.ok)return {ok:false,errors:nerisCheck.errors?.length?nerisCheck.errors:["NERIS validation did not accept this report. Correct the required information and try again."],warnings:[]};
+  }
   return {ok:true,errors:[],warnings:[],details:null};
 }
 async function validateNerisPayloadWithApi(data){
