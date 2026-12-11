@@ -1978,7 +1978,7 @@ function reportResponseSection(unitRows=[]){
   setTimeout(()=>{loadShiftAssignedReportApparatus().catch(e=>console.error("Report apparatus assignment load failed",e));},0);
   setTimeout(()=>{loadUnassignedReportApparatus().catch(e=>console.error("Unassigned apparatus load failed",e));},0);
   setTimeout(()=>document.querySelectorAll(".report-response-unit").forEach(syncReportUnitTimes),0);
-  return '<section class="border rounded-xl p-4 bg-slate-50 md:col-span-2"><h3 class="font-black text-lg mb-1">Responding Apparatus</h3><p class="text-xs text-slate-500 mb-3">Only apparatus with personnel assigned in Daily Staffing for this incident date appears in the main response list. Unassigned apparatus is available separately for incident-specific crew assignment. Dispatch time is pre-populated from CAD.</p><details id="reportApparatusDetails" class="border rounded-xl bg-white" open><summary class="cursor-pointer list-none p-3 font-bold flex justify-between"><span>Select Responding Apparatus</span><span id="reportApparatusCount" class="text-xs text-slate-500">0 selected</span></summary><div class="border-t p-3"><div id="reportMainResponseApparatusList" class="grid md:grid-cols-2 gap-2">'+placeholder+'</div><button type="button" onclick="finishReportApparatusSelection()" class="mt-3 px-4 py-2 rounded-lg bg-slate-800 text-white font-bold text-sm">Finish</button></div></details><div id="reportResponseUnits" class="space-y-3 mt-4"><p class="text-sm text-slate-500">Select responding apparatus above.</p></div><details id="reportUnassignedApparatusDetails" class="border rounded-xl bg-white mt-3"><summary class="cursor-pointer list-none p-3 font-bold flex justify-between"><span>Unassigned Apparatus</span><span id="reportUnassignedCount" class="text-xs text-slate-500">0 selected</span></summary><div class="border-t p-3"><p class="text-xs text-slate-500 mb-3">Only department apparatus with no personnel assigned in Daily Staffing for this shift is shown here. Each selected apparatus gets its own incident-specific crew selection.</p><div id="reportUnassignedApparatusList" class="grid md:grid-cols-2 gap-2"><p class="text-sm text-slate-500">Loading unassigned apparatus...</p></div><div id="reportUnassignedCrewSelections" class="space-y-3 mt-3"></div><button type="button" onclick="finishReportUnassignedApparatusSelection()" class="mt-3 px-4 py-2 rounded-lg bg-slate-800 text-white font-bold text-sm">Finish</button></div></details><div class="mt-5 border-t pt-4"><div id="reportOffDutyPersonnel">'+renderOffDutyPersonnel([])+'</div></div></section>';
+  return '<section class="border rounded-xl p-4 bg-slate-50 md:col-span-2"><h3 class="font-black text-lg mb-1">Responding Apparatus</h3><p class="text-xs text-slate-500 mb-3">Only apparatus with personnel assigned in Daily Staffing for this incident date appears in the main response list. Dispatch time is pre-populated from CAD.</p><details id="reportApparatusDetails" class="border rounded-xl bg-white" open><summary class="cursor-pointer list-none p-3 font-bold flex justify-between"><span>Select Responding Apparatus</span><span id="reportApparatusCount" class="text-xs text-slate-500">0 selected</span></summary><div class="border-t p-3"><div id="reportMainResponseApparatusList" class="grid md:grid-cols-2 gap-2">'+placeholder+'</div><button type="button" onclick="finishReportApparatusSelection()" class="mt-3 px-4 py-2 rounded-lg bg-slate-800 text-white font-bold text-sm">Finish</button></div></details><div id="reportResponseUnits" class="space-y-3 mt-4"><p class="text-sm text-slate-500">Select responding apparatus above.</p></div><button type="button" onclick="toggleUnassignedApparatusPicker()" class="mt-3 border bg-white px-3 py-2 rounded-lg font-bold text-sm">+ Add Other Responding Apparatus <span id="reportUnassignedCount" class="text-slate-500">(0 selected)</span></button><div id="reportUnassignedApparatusPicker" class="hiddenx border rounded-xl bg-white mt-2 p-3"><p class="text-xs text-slate-500 mb-3">Only department apparatus without personnel assigned in Daily Staffing for this shift is shown. Each selected apparatus gets its own incident-specific crew selection.</p><div id="reportUnassignedApparatusList" class="grid md:grid-cols-2 gap-2"><p class="text-sm text-slate-500">Loading unassigned apparatus...</p></div><div id="reportUnassignedCrewSelections" class="space-y-3 mt-3"></div><button type="button" onclick="finishReportUnassignedApparatusSelection()" class="mt-3 px-4 py-2 rounded-lg bg-slate-800 text-white font-bold text-sm">Done</button></div><div class="mt-5 border-t pt-4"><div id="reportOffDutyPersonnel">'+renderOffDutyPersonnel([])+'</div></div></section>';
 }
 function reportResponseUnitRow(u){
   const apId=Number(u.apparatus_id||0),ap=reportApparatusById(apId),crew=Array.isArray(u.crew_snapshot)?u.crew_snapshot:(Array.isArray(u.crew)?u.crew:[]);
@@ -2060,8 +2060,9 @@ async function loadUnassignedReportApparatus(){
 }
 function updateUnassignedReportApparatusCount(){
   const count=document.querySelectorAll('[data-report-unassigned-apparatus]:checked').length;
-  const label=$("reportUnassignedCount");if(label)label.textContent=count+" selected";
+  const label=$("reportUnassignedCount");if(label)label.textContent="("+count+" selected)";
 }
+function toggleUnassignedApparatusPicker(){const picker=$("reportUnassignedApparatusPicker");if(picker)picker.classList.toggle("hiddenx");}
 function bindUnassignedCrew(el){
   const host=el?.querySelector("[data-unassigned-crew]");if(!host||host.dataset.bound==="1")return;
   host.dataset.bound="1";
@@ -2112,8 +2113,7 @@ function toggleUnassignedReportApparatus(id,checked){
     rowEl.dataset.unassigned="true";
     host.appendChild(rowEl);
     syncReportUnitTimes(rowEl);bindUnassignedCrew(rowEl);
-    const detail=$("reportUnassignedApparatusDetails");
-    if(detail)detail.setAttribute("open","");
+    const picker=$("reportUnassignedApparatusPicker");if(picker)picker.classList.remove("hiddenx");
     setTimeout(()=>rowEl.scrollIntoView({behavior:"smooth",block:"nearest"}),0);
   }else if(!checked&&existing){
     existing.remove();
@@ -2122,7 +2122,7 @@ function toggleUnassignedReportApparatus(id,checked){
   updateUnassignedReportApparatusCount();
 }
 function finishReportUnassignedApparatusSelection(){
-  const details=$("reportUnassignedApparatusDetails");if(details)details.removeAttribute("open");
+  const picker=$("reportUnassignedApparatusPicker");if(picker)picker.classList.add("hiddenx");
   updateUnassignedReportApparatusCount();
 }
 function addUnassignedReportApparatus(saved){
@@ -3105,7 +3105,21 @@ async function saveReportDraft(kind,silent=false){
   if(incidentId){try{await loadIncidents()}catch(refreshError){console.warn("Draft saved, but incident list refresh failed",refreshError)}}
   return report;
 }
-window.jfdCopyOwnerToOccupant=function(checked){if(!checked)return;[["rOwnerName","rOccupantName"],["rOwnerAddress","rOccupantAddress"],["rOwnerPhone","rOccupantPhone"]].forEach(([a,b])=>{const from=$(a),to=$(b);if(from&&to)to.value=from.value;});};
+window.jfdShowPropertyFields=function(kind){
+  const id=kind==="owner"?"jfdOwnerFields":"jfdOccupantFields",box=$(id);if(box)box.classList.remove("hiddenx");
+  if(kind==="occupant"&&$("rOccupantSameAsOwner")?.checked)window.jfdCopyOwnerToOccupant(true);
+};
+window.jfdRemovePropertyFields=function(kind){
+  const ids=kind==="owner"?["rOwnerName","rOwnerAddress","rOwnerPhone","rInsuranceCompany","rInsurancePhone","rInsurancePolicy"]:["rOccupantName","rOccupantAddress","rOccupantPhone"];
+  ids.forEach(id=>{const el=$(id);if(el)el.value="";});
+  if(kind==="occupant"&&$("rOccupantSameAsOwner"))$("rOccupantSameAsOwner").checked=false;
+  const box=$(kind==="owner"?"jfdOwnerFields":"jfdOccupantFields");if(box)box.classList.add("hiddenx");
+};
+window.jfdCopyOwnerToOccupant=function(checked){
+  if(!checked)return;
+  window.jfdShowPropertyFields("owner");window.jfdShowPropertyFields("occupant");
+  [["rOwnerName","rOccupantName"],["rOwnerAddress","rOccupantAddress"],["rOwnerPhone","rOccupantPhone"]].forEach(([a,b])=>{const from=$(a),to=$(b);if(from&&to)to.value=from.value;});
+};
 async function validateAndFinishReport(kind){
   try{
     const data=collectReportFormData(),m=$("reportModal"),incidentId=Number(m?.dataset.incidentId||0)||null;
@@ -3131,6 +3145,10 @@ async function validateAndFinishReport(kind){
       }
     }
     if(!data.completedBy||!data.completedAt)return alert("Completed By and completion date are required before finishing.");
+    if(kind==="fire"){
+      const actionErrors=window.jfdValidateNerisActionData?.(data)||[];
+      if(actionErrors.length)return alert("This report remains a draft. Correct the Actions Taken section before finishing:\n\n"+actionErrors.join("\n"));
+    }
     const apparatus=Array.isArray(data.responding_apparatus)?data.responding_apparatus.filter(u=>Number(u.apparatus_id)>0):[];
     for(const u of apparatus){
       const raw=u.times||{};
@@ -3143,10 +3161,11 @@ async function validateAndFinishReport(kind){
       };
       const dispatch=norm(raw.dispatch),enroute=norm(raw.enroute),onscene=norm(raw.on_scene),cancelled=norm(raw.cancelled),inservice=norm(raw.in_service||raw.clear);
       if(!dispatch)return alert("Dispatch time is required for every responding apparatus.");
-      if(!cancelled&&!inservice)return alert("Each responding apparatus must have either Cancelled or In Service entered.");
-      if(cancelled&&inservice&&jfdResponseTimeEpoch(raw.cancelled,data.rDate||$("rDate")?.value||"")!==jfdResponseTimeEpoch(raw.in_service||raw.clear,data.rDate||$("rDate")?.value||""))return alert("Cancelled and In Service may both be entered, but they must be the same date and time.");
+      if(cancelled){if(onscene||inservice)return alert("A cancelled-en-route apparatus may have Dispatch and optional En Route times, but cannot also have On Scene or In Service times.");}
+      else if(!enroute||!onscene||!inservice)return alert("A responding apparatus must have Dispatch, En Route, On Scene, and In Service times, or Dispatch with Cancelled (and optional En Route).");
       for(const [label,value] of [["Dispatch",dispatch],["En Route",enroute],["On Scene",onscene],["Cancelled",cancelled],["In Service",inservice]])if(value===null)return alert(label+" time must use military time HH:MM.");
-      const chronology=jfdValidateResponseChronology(raw,[["dispatch","Dispatch"],["enroute","En Route"],["on_scene","On Scene"],["cancelled","Cancelled"],["in_service","In Service"]],data.rDate||$("rDate")?.value||"",(u.unit_number||"Responding apparatus")+": ");
+      const sequence=cancelled?[["dispatch","Dispatch"],["enroute","En Route"],["cancelled","Cancelled"]]:[["dispatch","Dispatch"],["enroute","En Route"],["on_scene","On Scene"],["in_service","In Service"]];
+      const chronology=jfdValidateResponseChronology(raw,sequence,data.rDate||$("rDate")?.value||"",(u.unit_number||"Responding apparatus")+": ");
       if(chronology.length)return alert("Correct responding apparatus dates/times before finishing:\n\n"+chronology.join("\n"));
     }
     const existing=await db.from("incidents").select("reports").eq("cad",m.dataset.cad||"").maybeSingle();if(existing.error)throw new Error(existing.error.message);
@@ -3355,6 +3374,8 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
       field("rCad","CAD / Incident Number",d?.rCad||i.cad||"","text","",true)+
       select("rCall","Call Type",CALL_TYPES,d?.call_type||d?.rCall||i.type||"")+
       field("rLocation","Location",d?.rLocation||i.location||"","text","md:col-span-3",true)+
+      jfdNerisSelect("rPrimaryUse","Primary Location Use",NERIS_LOCATION_USES,d?.primary_use||d?.rPrimaryUse||((d?.primary_use_type&&d?.primary_use_subtype)?(d.primary_use_type+"||"+d.primary_use_subtype):d?.primary_use_type)||"","md:col-span-2",true)+
+      jfdNerisSelect("rLocationType","Location Type",NERIS_LOCATION_TYPES,d?.location_type||d?.rLocationType||"","",true)+
       field("rLatitude","Latitude",d?.rLatitude??i.latitude??"","number")+
       field("rLongitude","Longitude",d?.rLongitude??i.longitude??"","number")+
       select("rShift","Shift",["A","B","C"],d?.rShift||m.shift||"")+
@@ -3765,20 +3786,18 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
     window.jfdRepeats={exposures:d?.exposures||[],casualties:d?.casualties||[],vehicles:d?.vehicles||[],hazards:d?.hazards||[],rescues:d?.rescues||[]};
     let h=incidentHeader(i,d,m,"fire");
     h+=reportResponseSection({dispatch_incident_number:d?.rDispatchIncidentNumber||d?.dispatch_incident_number||i.cad||"",call_arrival:d?.rCallArrival||d?.call_arrival||i.dispatch_time,call_answered:d?.rCallAnswered||d?.call_answered||i.dispatch_time,call_create:d?.rCallCreate||d?.call_create||i.dispatch_time,dispatch_time:d?.rDispatch||d?.dispatch_time||i.dispatch_time});
-    h+=card("Incident & Location Details",'<div class="grid md:grid-cols-2 gap-3">'+
-      jfdNerisSelect("rLocationType","Location Type",NERIS_LOCATION_TYPES,d?.location_type||"")+
-      jfdNerisSelect("rPrimaryUse","Primary Location Use",NERIS_LOCATION_USES,d?.primary_use||((d?.primary_use_type&&d?.primary_use_subtype)?(d.primary_use_type+"||"+d.primary_use_subtype):d?.primary_use_type)||"","md:col-span-2")+
+    h+=card("Additional Location Details",'<details><summary class="cursor-pointer font-bold text-sm mb-3">Show additional location details</summary><div class="grid md:grid-cols-2 gap-3 pt-2">'+
       select("rLocationInUse","Location In Use",["Yes","No"],d?.location_in_use||d?.use_status||"")+
       select("rUsedAsIntended","Used as Intended",["Yes","No"],d?.used_as_intended||d?.use_intended||"")+
       jfdNerisSelect("rVacancy","Vacancy Reason",NERIS_VACANCY_TYPES,d?.vacancy_reason||d?.cause_for_vacancy||"")+
       select("rPeoplePresent","People Present",["Yes","No"],d?.people_present||"")+
       jfdNerisSelect("rSecondaryUse","Secondary Location Use (optional)",NERIS_LOCATION_USES,d?.secondary_use||"","md:col-span-2")+
-      '</div>')+
-      card("Owner / Occupant Information",'<div class="grid md:grid-cols-2 gap-4">'+
-      '<div class="border rounded-xl p-3"><h4 class="font-black mb-2">Owner</h4>'+field("rOwnerName","Owner Name",d?.owner_name||"")+field("rOwnerAddress","Owner Address",d?.owner_address||i.location||"")+field("rOwnerPhone","Owner Phone",d?.owner_phone||"","tel")+'</div>'+
-      '<div class="border rounded-xl p-3"><h4 class="font-black mb-2">Occupant</h4><label class="flex items-center gap-2 text-sm mb-2"><input id="rOccupantSameAsOwner" type="checkbox" onchange="jfdCopyOwnerToOccupant(this.checked)"> Same as owner</label>'+field("rOccupantName","Occupant Name",d?.occupant_name||"")+field("rOccupantAddress","Occupant Address",d?.occupant_address||i.location||"")+field("rOccupantPhone","Occupant Phone",d?.occupant_phone||"","tel")+'</div>'+
-      '<div class="border rounded-xl p-3 md:col-span-2"><h4 class="font-black mb-2">Property Insurance</h4><div class="grid md:grid-cols-3 gap-2">'+field("rInsuranceCompany","Insurance Company",d?.insurance_company||"")+field("rInsurancePhone","Insurance Phone",d?.insurance_phone||"","tel")+field("rInsurancePolicy","Policy Number",d?.insurance_policy||"")+'</div></div>'+
-      '</div>');
+      '</div></details>')+
+      card("Property Details",'<div class="flex flex-wrap gap-2 mb-3">'+
+      '<button type="button" onclick="jfdShowPropertyFields(\'owner\')" class="border bg-white px-3 py-2 rounded-lg font-bold text-sm">+ Add Owner</button>'+
+      '<button type="button" onclick="jfdShowPropertyFields(\'occupant\')" class="border bg-white px-3 py-2 rounded-lg font-bold text-sm">+ Add Occupant</button></div>'+
+      '<div id="jfdOwnerFields" class="border rounded-xl p-3 mb-3 '+((d?.owner_name||d?.rOwnerName||d?.owner_address||d?.owner_phone)?"":"hiddenx")+'"><div class="flex justify-between items-center mb-2"><h4 class="font-black">Owner</h4><button type="button" onclick="jfdRemovePropertyFields(\'owner\')" class="text-red-700 font-bold text-sm">Remove Owner</button></div><div class="grid md:grid-cols-2 gap-3">'+field("rOwnerName","Owner Name",d?.owner_name||d?.rOwnerName||"")+field("rOwnerAddress","Owner Address",d?.owner_address||d?.rOwnerAddress||i.location||"")+field("rOwnerPhone","Owner Phone",d?.owner_phone||d?.rOwnerPhone||"","tel")+field("rInsuranceCompany","Insurance Company",d?.insurance_company||d?.rInsuranceCompany||"")+field("rInsurancePhone","Insurance Phone",d?.insurance_phone||d?.rInsurancePhone||"","tel")+field("rInsurancePolicy","Policy Number",d?.insurance_policy||d?.rInsurancePolicy||"")+'</div></div>'+
+      '<div id="jfdOccupantFields" class="border rounded-xl p-3 '+((d?.occupant_name||d?.rOccupantName||d?.occupant_phone||d?.rOccupantSameAsOwner)?"":"hiddenx")+'"><div class="flex justify-between items-center mb-2"><h4 class="font-black">Occupant</h4><button type="button" onclick="jfdRemovePropertyFields(\'occupant\')" class="text-red-700 font-bold text-sm">Remove Occupant</button></div><label class="flex items-center gap-2 text-sm mb-2"><input id="rOccupantSameAsOwner" type="checkbox" '+(d?.rOccupantSameAsOwner?"checked":"")+' onchange="jfdCopyOwnerToOccupant(this.checked)"> Same as owner</label><div class="grid md:grid-cols-2 gap-3">'+field("rOccupantName","Occupant Name",d?.occupant_name||d?.rOccupantName||"")+field("rOccupantAddress","Occupant Address",d?.occupant_address||d?.rOccupantAddress||i.location||"")+field("rOccupantPhone","Occupant Phone",d?.occupant_phone||d?.rOccupantPhone||"","tel")+'</div></div>');
     window.jfdIncidentTypes=(d?.incident_types||[]).filter(Boolean);
     if(!window.jfdIncidentTypes.length&&d?.secondary_incident_type)window.jfdIncidentTypes=[d.secondary_incident_type];
     
@@ -3894,6 +3913,9 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
       else if(String(v)!=="")el.value=String(v);
     });
     if($("rOccupantSameAsOwner"))$("rOccupantSameAsOwner").checked=!!data.rOccupantSameAsOwner;
+    if(data.rOwnerName||data.rOwnerAddress||data.rOwnerPhone||data.rInsuranceCompany||data.rInsurancePolicy)window.jfdShowPropertyFields?.("owner");
+    if(data.rOccupantName||data.rOccupantAddress||data.rOccupantPhone||data.rOccupantSameAsOwner)window.jfdShowPropertyFields?.("occupant");
+    if(data.rOccupantSameAsOwner)window.jfdCopyOwnerToOccupant?.(true);
     if(data.rNerisType&&!$("rPrimaryIncidentType")?.value&&$("rPrimaryIncidentType")){$("rPrimaryIncidentType").value=String(data.rNerisType);$("rPrimaryIncidentType").dispatchEvent(new Event("change",{bubbles:true}));}
     if(data.rIncidentType&&!$("rPrimaryIncidentType")?.value&&$("rPrimaryIncidentType")){$("rPrimaryIncidentType").value=String(data.rIncidentType);$("rPrimaryIncidentType").dispatchEvent(new Event("change",{bubbles:true}));}
     if(["pcr","general"].includes(window.currentReportKind)){window.jfdRenderPatients(data.patients||[])}
