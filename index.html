@@ -2372,7 +2372,7 @@ async function createIncidentReportByCad(cad){
   const m=ensureReportModal();m.dataset.incidentId=String(dr.data.incident_id);m.dataset.cad=String(r.data.cad||cad);m.dataset.standalone="";m.classList.remove("hiddenx");renderReportChooser(r.data,dr.data,ur.data||[]);
 }
 
-async function openIncidentReportForm(kind,i,d,unitRows=[]){window.jfdSelectedNerisActions=[];window.jfdBlsDefaultApplied=false;window.currentReportKind=kind;const m=ensureReportModal();m.dataset.standalone="";$("reportChooser").classList.add("hiddenx");$("incidentReportForm").classList.remove("hiddenx");$("reportModalTitle").textContent=kind==="fire"?"Fire Incident Report":"Patient Care Report";$("reportModalSub").textContent="";$("reportModalChrome")?.classList.add("hiddenx");$("reportFormClose")?.classList.remove("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");const stationNames=[...new Set((unitRows||[]).map(u=>u.station_snapshot).filter(Boolean))].join(", ");const meta={station:stationNames,officer:"",crew:"",units:(unitRows||[]).map(u=>u.unit_number_snapshot).filter(Boolean).join(", "),lat:i.latitude??"",lng:i.longitude??"",shift:$("staffShift")?.value||""};const reportList=Array.isArray(i.reports)?i.reports:[];const firstReport=reportList.length?(reportList[0]?.data||reportList[0]||null):null;$("incidentReportForm").innerHTML=kind==="fire"?window.fireReportForm(i,d,meta,unitRows):window.pcrReportForm(i,d,meta,unitRows);jfdSearchableSelects();if(firstReport)applyPreviousReportValues(firstReport);syncReportDispatchFromCad(i);window.clearManualResponseSelection();bindReportForm(kind);try{await refreshReportApparatusCrews(iDateForReport(i.dispatch_time));}catch(e){console.error("Report apparatus refresh failed",e)}$("rDate")?.addEventListener("change",()=>{loadShiftAssignedReportApparatus().catch(console.error);loadUnassignedReportApparatus().catch(console.error);refreshReportApparatusCrews($("rDate").value);});}
+async function openIncidentReportForm(kind,i,d,unitRows=[]){window.jfdSelectedNerisActions=[];window.jfdBlsDefaultApplied=false;window.currentReportKind=kind;const m=ensureReportModal();m.dataset.standalone="";$("reportChooser").classList.add("hiddenx");$("incidentReportForm").classList.remove("hiddenx");$("reportModalTitle").textContent=kind==="fire"?"Fire Incident Report":"Patient Care Report";$("reportModalSub").textContent="";$("reportModalChrome")?.classList.add("hiddenx");$("reportFormClose")?.classList.remove("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");const stationNames=[...new Set((unitRows||[]).map(u=>u.station_snapshot).filter(Boolean))].join(", ");const meta={station:stationNames,officer:"",crew:"",units:(unitRows||[]).map(u=>u.unit_number_snapshot).filter(Boolean).join(", "),lat:i.latitude??"",lng:i.longitude??"",shift:$("staffShift")?.value||""};$("incidentReportForm").innerHTML=kind==="fire"?window.fireReportForm(i,d,meta,unitRows):window.pcrReportForm(i,d,meta,unitRows);jfdSearchableSelects();syncReportDispatchFromCad(i);window.clearManualResponseSelection();bindReportForm(kind);try{await refreshReportApparatusCrews(iDateForReport(i.dispatch_time));}catch(e){console.error("Report apparatus refresh failed",e)}$("rDate")?.addEventListener("change",()=>{loadShiftAssignedReportApparatus().catch(console.error);loadUnassignedReportApparatus().catch(console.error);refreshReportApparatusCrews($("rDate").value);});}
 
 function iDateForReport(v){if(!v)return today();const p=jfdSplitCentralDateTime(v);return p.date||today()}
 async function startIncidentReport(kind){
@@ -2396,16 +2396,13 @@ async function startIncidentReport(kind){
     jfdBeginReportEditSession(cad,reportId,null,false);
   }
   const ur=await db.from("incident_units").select("*").eq("incident_id",id).order("incident_unit_id");if(ur.error)return alert(ur.error.message);
-  const unitRows=ur.data||[];let firstReport=null;
-  const previousReports=reportList.filter(x=>x?.report_id!==reportId&&x?.data&&typeof x.data==="object"&&Object.keys(x.data).length);
-  if(previousReports.length) firstReport=previousReports[0]?.data||null;
+  const unitRows=ur.data||[];
   const units=unitRows.map(u=>u.unit_number_snapshot).filter(Boolean).join(", "),stationNames=[...new Set(unitRows.map(u=>u.station_snapshot).filter(Boolean))].join(", ");
   const meta={station:stationNames,officer:"",crew:"",units,lat:i.latitude??"",lng:i.longitude??"",shift:$("staffShift")?.value||""};
   $("reportChooser").classList.add("hiddenx");$("incidentReportForm").classList.remove("hiddenx");
   $("reportModalTitle").textContent=kind==="fire"?"Fire Incident Report":"Patient Care Report";
   $("reportModalSub").textContent="";$("reportModalChrome")?.classList.add("hiddenx");$("reportFormClose")?.classList.remove("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");
   $("incidentReportForm").innerHTML=kind==="fire"?window.fireReportForm(i,d,meta,unitRows):window.pcrReportForm(i,d,meta,unitRows);
-  if(firstReport) applyPreviousReportValues(firstReport);
   if(pendingAdditionalType && $("rPrimaryIncidentType")) $("rPrimaryIncidentType").value=pendingAdditionalType;
   if(String($("reportModal").dataset.requireAdditionalType||"")==="1" && $("rPrimaryIncidentType")){
     const primary=$("rPrimaryIncidentType"), label=primary.closest("label")?.querySelector("span");
@@ -2505,21 +2502,29 @@ async function editSavedReport(cad,reportId){
     modal.dataset.reportId=String(rep.report_id||"");
     // Restore apparatus selections only from drafts saved by the explicit-checkbox workflow. Older drafts may contain every staffed apparatus due to the previous auto-fill behavior; require the officer to reselect the actual responding units instead.
     const savedUnits=rep.data?.responseSelectionVersion===2&&Array.isArray(rep.data?.responding_apparatus)?rep.data.responding_apparatus:[];
-    savedUnits.filter(saved=>!saved.apparatus_id||Number(saved.apparatus_id)<=-1000).forEach(saved=>addUnassignedReportApparatus(saved));
-    savedUnits.forEach(saved=>{
-      const id=Number(saved.apparatus_id||0);if(!id)return;
+    for(const saved of savedUnits.filter(saved=>Number(saved.apparatus_id||0)<=-1000)){
+      await Promise.resolve(addUnassignedReportApparatus(saved));
+    }
+    for(const saved of savedUnits){
+      const id=Number(saved.apparatus_id||0);if(!id||id<=-1000)continue;
       const cb=document.querySelector('[data-report-apparatus-check="'+id+'"]');
-      if(cb&&!cb.checked){cb.checked=true;toggleReportApparatus(id,true);}
-    });
-    await new Promise(resolve=>setTimeout(resolve,150));
+      if(cb&&!cb.checked){cb.checked=true;await Promise.resolve(toggleReportApparatus(id,true));}
+    }
+    // Wait for asynchronously rendered response rows before restoring crew and time fields.
+    for(let attempt=0;attempt<20&&!savedUnits.every(saved=>document.querySelector('.report-response-unit[data-apparatus-id="'+Number(saved.apparatus_id||0)+'"]'));attempt++){
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
     const rows=[...document.querySelectorAll(".report-response-unit")];
     savedUnits.forEach((saved,idx)=>{
       const row=rows.find(x=>Number(x.dataset.apparatusId)===Number(saved.apparatus_id||0))||rows[idx];if(!row)return;
       Object.entries(saved.times||{}).forEach(([k,v])=>{
-        const p=jfdSplitCentralDateTime(v);const dateEl=row.querySelector('[data-report-unit-date="'+k+'"]'),timeEl=row.querySelector('[data-report-unit-time="'+k+'"]');
-        if(dateEl)dateEl.value=p.date||$("rDate")?.value||today();if(timeEl)timeEl.value=p.time||"";
+        const p=jfdSplitCentralDateTime(v),dateEl=row.querySelector('[data-report-unit-date="'+k+'"]'),timeEl=row.querySelector('[data-report-unit-time="'+k+'"]');
+        if(dateEl)dateEl.value=p.date||$("rDate")?.value||today();
+        if(timeEl)timeEl.value=p.time||jfdExtractClock(v)||"";
+        const same=row.querySelector('[data-report-unit-same="'+k+'"]');if(same)same.checked=!p.date||p.date===($("rDate")?.value||today());
       });
       if(saved.crew)row.dataset.crew=JSON.stringify(saved.crew);
+      const crewLabel=row.querySelector("[data-report-crew-label]");if(crewLabel)crewLabel.textContent=reportCrewLabel(saved.crew||[]);
       syncReportUnitTimes(row);
     });
     if(Array.isArray(rep.data?.additional_personnel)){
