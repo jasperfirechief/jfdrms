@@ -2233,7 +2233,7 @@ function commonReportFields(i,d,m,unitRows=[]){
     reportInput("rLocation","Location",i.location,"text",true,"md:col-span-2")+
     reportInput("rLatitude","Latitude",i.latitude??"","number")+
     reportInput("rLongitude","Longitude",i.longitude??"","number")+
-    reportSelect("rLocationType","Location Type",LOCATION_TYPES,d?.location_type||"")+
+    reportSelect("rLocationType","Location Type",LOCATION_TYPES,d?.rLocationType||d?.location_type||d?.sandboxRecord?.incident?.locationType||"")+
     reportSelect("rPrimaryUse","Primary Location Use",USE_TYPES,d?.primary_use_type||d?.primary_use||"","",false)+
     reportSelect("rSecondaryUse","Secondary Location Use",USE_TYPES,d?.secondary_use_type||d?.secondary_use||"","",false)+
     reportSelect("rLocationInUse","Location In Use",["Yes","No"],d?.location_in_use||"")+
@@ -3705,7 +3705,7 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
     let h=incidentHeader(i,d,m,"fire");
     h+=reportResponseSection({dispatch_incident_number:d?.rDispatchIncidentNumber||d?.dispatch_incident_number||i.cad||"",call_arrival:d?.rCallArrival||d?.call_arrival||i.dispatch_time,call_answered:d?.rCallAnswered||d?.call_answered||i.dispatch_time,call_create:d?.rCallCreate||d?.call_create||i.dispatch_time,dispatch_time:d?.rDispatch||d?.dispatch_time||i.dispatch_time});
     h+=card("Incident & Location Details",'<div class="grid md:grid-cols-2 gap-3">'+
-      jfdNerisSelect("rLocationType","Location Type",NERIS_LOCATION_TYPES,d?.location_type||"")+
+      jfdNerisSelect("rLocationType","Location Type",NERIS_LOCATION_TYPES,d?.rLocationType||d?.location_type||d?.sandboxRecord?.incident?.locationType||"")+
       jfdNerisSelect("rPrimaryUse","Primary Location Use",NERIS_LOCATION_USES,d?.primary_use||((d?.primary_use_type&&d?.primary_use_subtype)?(d.primary_use_type+"||"+d.primary_use_subtype):d?.primary_use_type)||"","md:col-span-2")+
       select("rLocationInUse","Location In Use",["Yes","No"],d?.location_in_use||d?.use_status||"")+
       select("rUsedAsIntended","Used as Intended",["Yes","No"],d?.used_as_intended||d?.use_intended||"")+
