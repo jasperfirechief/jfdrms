@@ -3713,8 +3713,8 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
     for(const candidate of candidates){
       const exact=NERIS_LOCATION_USES.find(x=>x.value===candidate);
       if(exact)return exact.value;
-      const normalized=candidate.toLocaleLowerCase().replace(/[—–-]/g," ").replace(/\\s+/g," ").trim();
-      const byLabel=NERIS_LOCATION_USES.find(x=>String(x.label||"").toLocaleLowerCase().replace(/[—–-]/g," ").replace(/\\s+/g," ").trim()===normalized);
+      const normalized=candidate.toLocaleLowerCase().replace(/[—–-]/g," ").replace(/\s+/g," ").trim();
+      const byLabel=NERIS_LOCATION_USES.find(x=>String(x.label||"").toLocaleLowerCase().replace(/[—–-]/g," ").replace(/\s+/g," ").trim()===normalized);
       if(byLabel)return byLabel.value;
     }
     return "";
