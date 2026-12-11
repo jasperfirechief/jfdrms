@@ -777,7 +777,7 @@ let page,y,pageNo=0;
        const signer=firstVal(p.refusalSigner,p.patientSigner,p.guardianName,p.name,"Not recorded");
        const relationship=firstVal(p.guardianRelationship,p.signerRelationship,"Patient");
        const minorPatientLines=Array.isArray(p.minorPatients)?p.minorPatients.filter(x=>hasVal(x?.name)||hasVal(x?.dob)).map(x=>[x.name,dateText(x.dob)].filter(hasVal).join(" — ")):[];
-       const cardHeight=22+disclaimerLines.length*11+(extraRiskLines.length?24+extraRiskLines.length*10:0)+(minorPatientLines.length?22+minorPatientLines.length*10:0)+28+57+14+(p.signatureRefused?52:0);
+       const cardHeight=22+disclaimerLines.length*11+(extraRiskLines.length?24+extraRiskLines.length*10:0)+(minorPatientLines.length?22+minorPatientLines.length*10:0)+28+57+14+((p.signatureRefused||p.patientRefusedSignature)?52:0);
        ensure(cardHeight+8);
        const cardTop=y;
        page.drawRectangle({x:m,y:cardTop-cardHeight,width:usable,height:cardHeight,color:rgb(.985,.989,.994),borderWidth:.8,borderColor:MID});
