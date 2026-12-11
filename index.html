@@ -3626,18 +3626,79 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
     }).join("");
     jfdUpdateConditionalReportSections();jfdSearchableSelects();
   }
+  function jfdNerisActionLeafOptions(){
+    const all=window.NERIS_ACTION_TACTICS||[];
+    return all.filter(o=>!all.some(other=>other.value!==o.value&&String(other.value).startsWith(String(o.value)+"||")));
+  }
+  function jfdActionCategoryLabel(category){
+    const first=(window.NERIS_ACTION_TACTICS||[]).find(o=>String(o.value).split("||")[0]===category);
+    return first?.label?.split(" — ")[0]||String(category).replace(/_/g," ").toLowerCase().replace(/\b\w/g,x=>x.toUpperCase());
+  }
+  window.jfdSelectedNerisActions=window.jfdSelectedNerisActions||[];
+  window.jfdLegacyActionsPending=window.jfdLegacyActionsPending||[];
+  window.jfdActionSelectionIncomplete=window.jfdActionSelectionIncomplete||[];
+  window.jfdActionSearchText="";window.jfdActionPrimaryCategory="";
+  window.jfdLoadLegacyNerisActions=function(data){
+    const leaves=new Set(jfdNerisActionLeafOptions().map(o=>String(o.value)));
+    const all=(window.NERIS_ACTION_TACTICS||[]).map(o=>String(o.value));
+    const saved=Array.isArray(data?.actions_taken)?data.actions_taken.map(String):[];
+    const invalid=saved.filter(v=>!leaves.has(v));
+    window.jfdSelectedNerisActions=[...new Set(saved.filter(v=>leaves.has(v)))];
+    window.jfdLegacyActionsPending=[...new Set([...(data?.legacy_actions_unmapped||[]),...invalid.filter(v=>!all.includes(v))].map(String))];
+    window.jfdActionSelectionIncomplete=[...new Set([...(data?.action_selection_incomplete||[]),...invalid.filter(v=>all.includes(v))].map(String))];
+  };
+  window.jfdClearLegacyNerisActions=function(){window.jfdLegacyActionsPending=[];window.jfdActionSelectionIncomplete=[];window.jfdRenderActionControls?.();};
+  window.jfdValidateNerisActionData=function(data){
+    const errors=[],leaves=new Set(jfdNerisActionLeafOptions().map(o=>String(o.value)));
+    const selected=Array.isArray(data?.actions_taken)?data.actions_taken.map(String):[];
+    const invalid=selected.filter(v=>!leaves.has(v));
+    const legacy=[...(data?.legacy_actions_unmapped||[]),...(data?.action_selection_incomplete||[]),...invalid];
+    const yes=data?.action_taken===true,no=data?.no_action_taken===true,reason=String(data?.rNoActionReason||"").trim();
+    if(yes&&no)errors.push("Choose either Yes or No for Action Taken, not both.");
+    else if(!yes&&!no)errors.push("Select Yes or No for Action Taken.");
+    if(yes&&!selected.length)errors.push("Select at least one specific NERIS action and its required sub-action.");
+    if(yes&&legacy.length)errors.push("Replace the previous incomplete or unmapped NERIS action selections: "+[...new Set(legacy)].join(", ")+".");
+    if(no&&!reason)errors.push("Select the NERIS reason no action was taken.");
+    if(no&&selected.length)errors.push("Remove selected actions or change Action Taken to Yes.");
+    if(invalid.length)errors.push("Every selected NERIS action must include its complete required sub-action.");
+    return [...new Set(errors)];
+  };
+  window.jfdCollectNerisActions=function(){
+    const yes=$("rActionTaken")?.checked===true,no=$("rNoActionTaken")?.checked===true;
+    return {action_taken:yes,no_action_taken:no,actions_taken:yes?[...new Set(window.jfdSelectedNerisActions||[])]:[],rNoActionReason:no?String($("rNoActionReason")?.value||""):"",legacy_actions_unmapped:[...(window.jfdLegacyActionsPending||[])],action_selection_incomplete:[...(window.jfdActionSelectionIncomplete||[])]};
+  };
   window.jfdRenderActionControls=function(){
     const box=$("jfdActionControls");if(!box)return;
-    const existing=[...document.querySelectorAll("input[name='rActionsTaken']:checked")].map(x=>x.value);
-    window.jfdSelectedNerisActions=[...new Set([...(window.jfdSelectedNerisActions||[]),...existing])];
     const yes=$("rActionTaken")?.checked===true,no=$("rNoActionTaken")?.checked===true;
-    if(yes&&no){if($("rNoActionTaken"))$("rNoActionTaken").checked=false;}
-    const action=$("rActionTaken")?.checked===true,none=$("rNoActionTaken")?.checked===true;
-    box.innerHTML=(action?'<details class="border rounded-xl bg-slate-50"><summary class="cursor-pointer font-bold px-3 py-2 select-none">Select actions taken</summary><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 pt-1">'+window.NERIS_ACTION_TACTICS.map(o=>'<label class="flex items-center gap-2 border rounded-lg p-2 bg-white text-sm"><input type="checkbox" name="rActionsTaken" value="'+esc(o.value)+'" '+(window.jfdSelectedNerisActions.includes(o.value)?'checked':'')+'> '+esc(o.label)+'</label>').join("")+'</div><p class="text-xs text-slate-500 px-3 pb-3">Select only the actions actually taken. No action is automatically selected based on incident type. Additional details belong in the Narrative.</p></details>':"")+
-      (none?'<div class="grid md:grid-cols-2 gap-3">'+jfdNerisSelect("rNoActionReason","No Action Reason",[{"value":"CANCELLED","label":"Cancelled"},{"value":"STAGED_STANDBY","label":"Staged / Standby"},{"value":"NO_INCIDENT_FOUND","label":"No Incident Found"}])+'</div>':"");
-    box.querySelectorAll("input[name='rActionsTaken']").forEach(el=>el.addEventListener("change",()=>{const values=[...document.querySelectorAll("input[name='rActionsTaken']:checked")].map(x=>x.value);window.jfdSelectedNerisActions=values;}));
+    if(no)window.jfdSelectedNerisActions=[];
+    const leaves=jfdNerisActionLeafOptions(),categories=[...new Set(leaves.map(o=>String(o.value).split("||")[0]))];
+    const selectedHtml=()=>'<div class="mt-3"><div class="text-sm font-bold mb-1">Selected actions ('+(window.jfdSelectedNerisActions||[]).length+')</div>'+
+      ((window.jfdSelectedNerisActions||[]).map(value=>{const option=leaves.find(o=>o.value===value);return '<div class="flex items-center justify-between gap-2 border rounded-lg bg-white px-3 py-2 mb-1 text-sm"><span>'+esc(option?.label||value)+'</span><button type="button" data-jfd-remove-action="'+esc(value)+'" class="text-red-700 font-bold">Remove</button></div>';}).join("")||'<p class="text-xs text-slate-500">No actions selected yet.</p>')+'</div>';
+    const legacy=[...(window.jfdLegacyActionsPending||[]),...(window.jfdActionSelectionIncomplete||[])];
+    const legacyHtml=legacy.length?'<div class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm mt-2"><b>Previous action selections need review</b><p class="mt-1">'+esc([...new Set(legacy)].join(", "))+'</p><button type="button" onclick="jfdClearLegacyNerisActions()" class="mt-2 border rounded px-3 py-1 font-bold">Remove Previous Selections</button></div>':"";
+    box.innerHTML=(yes?'<div class="border rounded-xl bg-slate-50 p-3"><label class="block text-sm font-bold mb-1" for="jfdActionSearch">Search NERIS actions</label><input id="jfdActionSearch" type="search" autocomplete="off" placeholder="Type to filter actions…" class="w-full border rounded-lg p-2 bg-white"><div class="grid md:grid-cols-2 gap-2 mt-2"><label class="text-sm font-semibold">Primary action<select id="jfdActionPrimary" class="w-full border rounded-lg p-2 mt-1 bg-white"><option value="">Select primary action…</option></select></label><label class="text-sm font-semibold">Action / sub-action<select id="jfdActionSub" class="w-full border rounded-lg p-2 mt-1 bg-white" disabled><option value="">Choose a primary action first…</option></select></label></div><p class="text-xs text-slate-500 mt-2">Type to filter the primary actions and their sub-actions. Select the complete action; no action is selected automatically.</p>'+selectedHtml()+'</div>':"")+
+      (no?'<div class="grid md:grid-cols-2 gap-3">'+jfdNerisSelect("rNoActionReason","No Action Reason",[{"value":"CANCELLED","label":"Cancelled"},{"value":"STAGED_STANDBY","label":"Staged / Standby"},{"value":"NO_INCIDENT_FOUND","label":"No Incident Found"}])+'</div>':"")+legacyHtml;
+    if(!yes)return;
+    const search=$("jfdActionSearch"),primary=$("jfdActionPrimary"),sub=$("jfdActionSub");
+    const addAction=value=>{if(!value)return;window.jfdSelectedNerisActions=[...new Set([...(window.jfdSelectedNerisActions||[]),String(value)])];window.jfdRenderActionControls();};
+    const updatePickers=()=>{
+      const query=String(search?.value||"").trim().toLowerCase(),current=String(window.jfdActionPrimaryCategory||"");
+      if(search)window.jfdActionSearchText=search.value;
+      const filtered=categories.filter(category=>!query||jfdActionCategoryLabel(category).toLowerCase().includes(query)||leaves.some(o=>String(o.value).split("||")[0]===category&&String(o.label).toLowerCase().includes(query)));
+      const options=[...filtered];if(current&&!options.includes(current)&&categories.includes(current))options.unshift(current);
+      primary.innerHTML='<option value="">Select primary action…</option>'+options.map(category=>'<option value="'+esc(category)+'">'+esc(jfdActionCategoryLabel(category))+'</option>').join("");primary.value=current;
+      const available=leaves.filter(o=>String(o.value).split("||")[0]===current&&(!query||String(o.label).toLowerCase().includes(query)));
+      const direct=available.find(o=>String(o.value)===current);
+      if(direct){sub.innerHTML='<option value="">No sub-action required</option>';sub.disabled=true;return;}
+      sub.disabled=!current;sub.innerHTML='<option value="">'+(current?"Select action / sub-action…":"Choose a primary action first…")+'</option>'+available.filter(o=>String(o.value).includes("||")).map(o=>'<option value="'+esc(o.value)+'">'+esc(o.label.split(" — ").slice(1).join(" — ")||o.label)+'</option>').join("");
+    };
+    search.value=window.jfdActionSearchText||"";
+    primary.addEventListener("change",()=>{window.jfdActionPrimaryCategory=primary.value;const direct=leaves.find(o=>o.value===primary.value);if(direct)addAction(direct.value);else updatePickers();});
+    sub.addEventListener("change",()=>{if(sub.value)addAction(sub.value);sub.value="";});
+    search.addEventListener("input",updatePickers);
+    box.querySelectorAll("[data-jfd-remove-action]").forEach(button=>button.addEventListener("click",()=>{window.jfdSelectedNerisActions=(window.jfdSelectedNerisActions||[]).filter(v=>v!==button.dataset.jfdRemoveAction);window.jfdRenderActionControls();}));
+    updatePickers();
   };
-  // Keep the legacy renderer and the NERIS form's public callback in sync.
   window.jfdRenderNerisActionControls=window.jfdRenderActionControls;
   window.jfdAddAid=function(kind){(window.jfdAids[kind]||(window.jfdAids[kind]=[])).push({direction:"",type:"",agency:""});jfdRenderAids();};
   window.jfdRemoveAid=function(kind,i){window.jfdAids[kind].splice(i,1);jfdRenderAids();};
@@ -3839,7 +3900,7 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
     window.jfdIncidentTypes=(data.incident_types||[]).slice(1);window.jfdRenderIncidentTypes?.();
     window.jfdAids={fd:data.aid_records||[],nonfd:data.nonfd_aid_records||[]};window.jfdRenderAids?.();
     window.jfdRepeats={exposures:data.exposures||[],casualties:data.casualties||[],vehicles:data.vehicles||[],hazards:data.hazards||[],rescues:data.rescues||[]};
-    ["exposures","casualties","vehicles","hazards","rescues"].forEach(jfdRenderRepeats);window.jfdSelectedNerisActions=Array.isArray(data.actions_taken)?data.actions_taken.slice():[];window.jfdBlsDefaultApplied=false;window.jfdRenderActionControls?.();
+    ["exposures","casualties","vehicles","hazards","rescues"].forEach(jfdRenderRepeats);window.jfdSelectedNerisActions=Array.isArray(data.actions_taken)?data.actions_taken.slice():[];window.jfdLoadLegacyNerisActions?.(data);window.jfdBlsDefaultApplied=false;window.jfdRenderActionControls?.();
     if(data.actions_taken?.length){setTimeout(()=>[...document.querySelectorAll("input[name='rActionsTaken']")].forEach(x=>x.checked=data.actions_taken.includes(x.value)),0);}
   };
   window.validateReportForNeris=function(data,apiChecked){
