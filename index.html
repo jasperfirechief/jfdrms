@@ -1340,7 +1340,7 @@ window.adminSubmitReport=async function(cad,idx){
   const incidentId=Number(details.data?.incident_id||0)||null;
   if(!incidentId)return alert("Incident detail record not found.");
   const duplicateCheck=await db.rpc("neris_report_already_submitted",{p_incident_id:incidentId,p_report_id:String(rep.report_id||"")});if(duplicateCheck.error)throw new Error("Could not verify whether NERIS already accepted this report: "+duplicateCheck.error.message);if(duplicateCheck.data===true)return alert("NERIS already has an accepted submission for this report. It will not be sent again.");
-  const validation=await validateIncidentForNeris(isPcrReport?"pcr":"fire",actionSourceData,incidentId,cad,submitAsIs);
+  const validation=await validateIncidentForNeris(isPcrReport?"pcr":"fire",rep.data,incidentId,cad,submitAsIs);
   if(!validation.ok)return alert("NERIS review cannot proceed until these required fields are completed:\n\n"+validation.errors.join("\n"));
   if(!submitAsIs&&!confirm("Validation passed. Submit this report to NERIS?"))return;
   if(submitAsIs&&!confirm("Final confirmation: submit this report to NERIS AS-IS?"))return;
