@@ -3085,11 +3085,21 @@ async function validateAndFinishReport(kind){
     if(!String(data.rCall||data.rCallType||data.callType||"").trim())missingBasics.push("Call type");
     if(!String(data.rPrimaryIncidentType||data.primaryIncidentType||"").trim())missingBasics.push("Primary incident type");
     if(missingBasics.length)return alert("This report remains a draft. Complete the following before finishing:\\n\\n"+missingBasics.join("\\n"));
-    const narrativeCandidates=kind==="pcr"
-      ?[data.rNarrative,data.narrative,...(Array.isArray(data.patients)?data.patients.map(p=>p?.narrative||p?.careNarrative||""):[])]
+    const patientRows=Array.isArray(data.patients)?data.patients:[];
+    const patientHasInfo=p=>!!p&&(["name","dob","age","sex","complaint","chief","injury","injuryOther","complaintOther","care","careProvided","medicalHistory","medications","medicalAllergies","narrative","disposition","transportDisposition","destination","transportAgency"].some(k=>String(p[k]??"").trim()!=="")||(Array.isArray(p.vitals)&&p.vitals.length>0));
+    const patientsWithInfo=patientRows.filter(patientHasInfo);
+    if(patientsWithInfo.length){
+      for(let i=0;i<patientsWithInfo.length;i++){
+        const p=patientsWithInfo[i]||{};
+        if(String(p.narrative||p.careNarrative||p.dispositionNote||"").trim().length<10)return alert("This report remains a draft. Patient "+(i+1)+" needs a patient narrative of at least 10 characters.");
+        if(!String(p.transportDisposition||p.disposition||"").trim())return alert("This report remains a draft. Patient "+(i+1)+" needs a disposition.");
+      }
+    }
+    const narrativeCandidates=patientsWithInfo.length
+      ?patientsWithInfo.map(p=>p?.narrative||p?.careNarrative||p?.dispositionNote||"")
       :[data.rNarrative,data.narrative];
     if(!narrativeCandidates.some(v=>String(v||"").trim().length>=10))return alert(kind==="pcr"
-      ?"This PCR remains a draft. Enter at least 10 characters in the PCR narrative or a patient narrative."
+      ?"This PCR remains a draft. Enter at least 10 characters in the patient narrative."
       :"This incident report remains a draft. Enter at least 10 characters in the incident narrative.");
     if(data.action_taken!==true&&data.no_action_taken!==true)return alert("This report remains a draft. Select Yes or No for Action Taken.");
     if(kind==="pcr"){
@@ -3644,7 +3654,13 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
   };
   window.jfdCollectNerisActions=function(){
     const yes=$("rActionTaken")?.checked===true,no=$("rNoActionTaken")?.checked===true;
-    return {action_taken:yes,no_action_taken:no,actions_taken:yes?[...new Set(window.jfdSelectedNerisActions||[])]:[],rNoActionReason:no?String($("rNoActionReason")?.value||""):"",legacy_actions_unmapped:[...(window.jfdLegacyActionsPending||[])],action_selection_incomplete:[...(window.jfdActionSelectionIncomplete||[])]};
+    const actions=yes?[...new Set(window.jfdSelectedNerisActions||[])]:[];
+    const pending=[...(window.jfdLegacyActionsPending||[])],incomplete=[...(window.jfdActionSelectionIncomplete||[])];
+    const reason=no?String($("rNoActionReason")?.value||""):"";
+    const leaves=new Set(jfdNerisActionLeafOptions().map(o=>String(o.value)));
+    const validYes=yes&&!no&&actions.length>0&&actions.every(v=>leaves.has(String(v)));
+    const validNo=no&&!yes&&!!reason&&!actions.length;
+    return {action_taken:yes,no_action_taken:no,actions_taken:actions,rNoActionReason:reason,legacy_actions_unmapped:pending,action_selection_incomplete:incomplete,legacy_actions_reviewed:pending.length===0&&incomplete.length===0&&(validYes||validNo)};
   };
   window.jfdRenderActionControls=function(){
     const box=$("jfdActionControls");if(!box)return;
@@ -3916,9 +3932,16 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
         errors.push(...jfdValidateResponseChronology(t,sequence,data.rDate||today(),(unit.unit_number||"Responding apparatus")+": "));
       });
     }
-    if(!data.rNarrative)errors.push("Narrative is required.");
-    // Patient-care fields belong to PCRs only. A medical incident report must
-    // never require a separate PCR or patient details to pass incident validation.
+    const patientRows=Array.isArray(data.patients)?data.patients:[];
+    const patientHasInfo=p=>!!p&&(["name","dob","age","sex","complaint","chief","injury","injuryOther","complaintOther","care","careProvided","medicalHistory","medications","medicalAllergies","narrative","disposition","transportDisposition","destination","transportAgency"].some(k=>String(p[k]??"").trim()!=="")||(Array.isArray(p.vitals)&&p.vitals.length>0));
+    const patientsWithInfo=patientRows.filter(patientHasInfo);
+    if(patientsWithInfo.length){
+      patientsWithInfo.forEach((p,i)=>{
+        if(String(p.narrative||p.careNarrative||p.dispositionNote||"").trim().length<10)errors.push("Patient "+(i+1)+": patient narrative of at least 10 characters is required.");
+        if(!String(p.transportDisposition||p.disposition||"").trim())errors.push("Patient "+(i+1)+": disposition is required.");
+      });
+    }else if(String(data.rNarrative||data.narrative||"").trim().length<10)errors.push("Incident narrative of at least 10 characters is required.");
+    // Patient-care fields are required only when this report actually contains patient information.
     if(kind==="pcr"){
       if(!(data.patients||[]).length)errors.push("At least one patient is required for a PCR.");
       (data.patients||[]).forEach((p,i)=>{
