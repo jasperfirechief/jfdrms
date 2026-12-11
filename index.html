@@ -3662,6 +3662,7 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
   window.jfdLoadLegacyNerisActions=function(data){
     const leaves=new Set(jfdNerisActionLeafOptions().map(o=>String(o.value)));
     const all=(window.NERIS_ACTION_TACTICS||[]).map(o=>String(o.value));
+    window.jfdActionSearchText="";window.jfdActionPrimaryCategory="";
     const saved=Array.isArray(data?.actions_taken)?data.actions_taken.map(String):[];
     const invalid=saved.filter(v=>!leaves.has(v));
     window.jfdSelectedNerisActions=[...new Set(saved.filter(v=>leaves.has(v)))];
@@ -3801,7 +3802,7 @@ const NERIS_LOCATION_TYPES=[{"value":"AIRCRAFT","label":"Aircraft"},{"value":"AI
     window.jfdIncidentTypes=(d?.incident_types||[]).filter(Boolean);
     if(!window.jfdIncidentTypes.length&&d?.secondary_incident_type)window.jfdIncidentTypes=[d.secondary_incident_type];
     
-    window.jfdActionRows=[];window.jfdLegacyActionsPending=[];window.jfdSavedNoActionReason="";window.jfdLegacyReviewed=false;
+    window.jfdActionRows=[];window.jfdSelectedNerisActions=[];window.jfdActionSearchText="";window.jfdActionPrimaryCategory="";window.jfdLegacyActionsPending=[];window.jfdActionSelectionIncomplete=[];window.jfdSavedNoActionReason="";window.jfdLegacyReviewed=false;
     h+=card("Actions Taken",'<div class="space-y-3">'+
       '<div class="flex flex-wrap gap-5">'+
       '<label class="flex items-center gap-2 text-sm font-semibold"><input id="rActionTaken" name="rActionTakenChoice" value="yes" type="radio" '+(d?.action_taken?"checked":"")+' onchange="window.jfdRenderNerisActionControls()"> Yes — Action Taken</label>'+
