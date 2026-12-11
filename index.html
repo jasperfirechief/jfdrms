@@ -2376,50 +2376,28 @@ async function openIncidentReportForm(kind,i,d,unitRows=[]){window.currentReport
 function iDateForReport(v){if(!v)return today();const p=jfdSplitCentralDateTime(v);return p.date||today()}
 async function startIncidentReport(kind){
   window.currentReportKind=kind;
-  $("reportModalChrome")?.classList.add("hiddenx");$("reportFormClose")?.classList.remove("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");
-  const cad=$("reportModal").dataset.cad;const id=Number($("reportModal").dataset.incidentId);
-  const r=await db.from("incidents").select("*").eq("cad",cad).maybeSingle();if(r.error)return alert(r.error.message);if(!r.data)return alert("Incident not found.");
-  const i=r.data;const dr=await db.from("incident_details").select("*").eq("incident_id",id).maybeSingle();if(dr.error)return alert(dr.error.message);
-  const d=dr.data||{};if(["awaiting_neris","complete"].includes(String(d.status||"")))return alert("This incident has been finished and can no longer be edited.");
-  let reportId=String($("reportModal").dataset.reportId||"").trim();
-  const pendingAdditionalType=String($("reportModal").dataset.pendingAdditionalIncidentType||"").trim();
-  const usedReportIncidentTypes=(Array.isArray(i?.reports)?i.reports:[]).flatMap(rep=>[rep?.data?.rPrimaryIncidentType,rep?.data?.rSecondaryIncidentType,...(Array.isArray(rep?.data?.incident_types)?rep.data.incident_types:[])]).filter(Boolean).map(String);
-  let reportList=Array.isArray(i.reports)?i.reports:[];
+  const modal=ensureReportModal(),cad=String(modal.dataset.cad||""),id=Number(modal.dataset.incidentId||0);
+  const r=await db.from("incidents").select("*").eq("cad",cad).maybeSingle();
+  if(r.error||!r.data)return alert(r.error?.message||"Incident not found.");
+  const i=r.data,dr=await db.from("incident_details").select("*").eq("incident_id",id).maybeSingle();
+  if(dr.error)return alert(dr.error.message);
+  const d=dr.data||{};
+  if(["awaiting_neris","complete"].includes(String(d.status||"")))return alert("This incident has been finished and can no longer be edited.");
+  let reportId=String(modal.dataset.reportId||"").trim();
+  const pendingAdditionalType=String(modal.dataset.pendingAdditionalIncidentType||"").trim();
   if(!reportId){
     reportId=crypto.randomUUID();
-    const draft={report_id:reportId,report_type:kind==="fire"?"fire_neris_v2":"pcr_neris_v2",status:"draft",data:pendingAdditionalType?{rPrimaryIncidentType:pendingAdditionalType}: {},updated_at:new Date().toISOString(),created_by:me?.id||null};
-    reportList=[draft,...reportList];
-    const saved=await db.from("incidents").update({reports:reportList,updated_at:new Date().toISOString()}).eq("cad",cad);
-    if(saved.error)return alert("Could not create the report draft: "+saved.error.message);
-    $("reportModal").dataset.reportId=reportId;
+    const reports=Array.isArray(i.reports)?i.reports.slice():[];
+    reports.unshift({report_id:reportId,report_type:kind==="fire"?"fire_neris_v2":"pcr_neris_v2",status:"draft",data:pendingAdditionalType?{rPrimaryIncidentType:pendingAdditionalType}:{},updated_at:new Date().toISOString(),created_by:me?.id||null});
+    const saved=await db.from("incidents").update({reports,updated_at:new Date().toISOString()}).eq("cad",cad).select("cad").maybeSingle();
+    if(saved.error)throw new Error("Could not create the report draft: "+saved.error.message);
+    if(!saved.data?.cad)throw new Error("The report draft was not saved.");
+    modal.dataset.reportId=reportId;
     jfdBeginReportEditSession(cad,reportId,null,false);
   }
-  const ur=await db.from("incident_units").select("*").eq("incident_id",id).order("incident_unit_id");if(ur.error)return alert(ur.error.message);
-  const unitRows=ur.data||[];
-  const units=unitRows.map(u=>u.unit_number_snapshot).filter(Boolean).join(", "),stationNames=[...new Set(unitRows.map(u=>u.station_snapshot).filter(Boolean))].join(", ");
-  const meta={station:stationNames,officer:"",crew:"",units,lat:i.latitude??"",lng:i.longitude??"",shift:$("staffShift")?.value||""};
-  $("reportChooser").classList.add("hiddenx");$("incidentReportForm").classList.remove("hiddenx");
-  $("reportModalTitle").textContent=kind==="fire"?"Fire Incident Report":"Patient Care Report";
-  $("reportModalSub").textContent="";$("reportModalChrome")?.classList.add("hiddenx");$("reportFormClose")?.classList.remove("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");
-  renderUnifiedReportMarkup(kind,i,d,meta,unitRows);
-  if(pendingAdditionalType && $("rPrimaryIncidentType")) $("rPrimaryIncidentType").value=pendingAdditionalType;
-  if(String($("reportModal").dataset.requireAdditionalType||"")==="1" && $("rPrimaryIncidentType")){
-    const primary=$("rPrimaryIncidentType"), label=primary.closest("label")?.querySelector("span");
-    if(label) label.innerHTML='Additional incident type / reason for this report <span class="jfd-required-badge ml-2 text-[10px] font-black uppercase text-red-700">NERIS REQUIRED</span>';
-    [...primary.options].forEach(o=>{ if(o.value && usedReportIncidentTypes.includes(String(o.value))) o.remove(); });
-  }
-  jfdSearchableSelects();
-  $("reportModal").dataset.pendingAdditionalIncidentType="";
-  jfdUpdateNerisRequirements?.(); jfdUpdateConditionalReportSections?.();
-  bindReportForm(kind); try{await refreshReportApparatusCrews(iDateForReport(i.dispatch_time));}catch(e){console.error("Report apparatus refresh failed",e);}
-  if(firstReport?.additional_personnel?.length){
-    const ids=new Set(firstReport.additional_personnel.map(Number));
-    document.querySelectorAll("[data-report-person]").forEach(x=>{x.checked=ids.has(Number(x.dataset.reportPerson));});
-    const count=$("reportOffDutyCount");if(count)count.textContent=ids.size+" selected";
-  }
-  $("rDate")?.addEventListener("change",()=>{loadShiftAssignedReportApparatus().catch(console.error);loadUnassignedReportApparatus().catch(console.error);refreshReportApparatusCrews($("rDate").value);});
+  modal.dataset.pendingAdditionalIncidentType="";
+  await openIncidentReportForm(kind,i,d,[]);
 }
-function openSavedReportFromButton(btn){ return openSavedReport(btn.dataset.cad||"",btn.dataset.reportId||""); }
 
 function humanReportKey(k){
   return String(k||"")
