@@ -322,7 +322,7 @@ function validate(){
   const seq=['dispatch','enroute','onscene','cancelled','service'].filter(k=>String(a[k]||'').trim());let prev=null;
   seq.forEach(k=>{const t=stamp(dates[k]||incidentDate,a[k]);if(!Number.isFinite(t)){if(String(a[k]||'').trim())e.push(unit+': '+k+' time must use valid 24-hour HH:MM format.');return;}if(prev!==null&&t<prev)e.push(unit+': response times must be chronological. Check the event dates.');prev=t;});
  });
- patients.forEach((p,i)=>{if(!String(p.name||'').trim())e.push('Patient '+(i+1)+': patient name / identifier is required.');if(!String(p.age||'').trim()&&!String(p.dob||'').trim())e.push('Patient '+(i+1)+': enter age or date of birth.');if(!String(p.disposition||'').trim())e.push('Patient '+(i+1)+': transport / disposition is required.');if(!String(p.care||'').trim())e.push('Patient '+(i+1)+': select whether care was provided.');});
+ patients.forEach((p,i)=>{if(!String(p.name||'').trim())e.push('Patient '+(i+1)+': patient name / identifier is required.');if(!String(p.age||'').trim()&&!String(p.dob||'').trim())e.push('Patient '+(i+1)+': enter age or date of birth.');if(!String(p.disposition||'').trim())e.push('Patient '+(i+1)+': transport / disposition is required.');});
  const actionData=window.jfdCollectNerisActions?window.jfdCollectNerisActions():{};
  if(!$('rActionTaken')?.checked&&!$('rNoActionTaken')?.checked)e.push('Select Yes or No for whether an action was taken.');
  if($('rActionTaken')?.checked&&!actionData.actions_taken?.length)e.push('Select at least one valid NERIS action.');
@@ -373,7 +373,10 @@ function renderRequiredMarkers(errors){
   if(/incident narrative or a PCR patient narrative/i.test(m))mark($('narrative'));
   const ap=m.match(/^(.+?): (dispatch|en-route|on-scene|in-service) time is required/i);
   if(ap){const k={'dispatch':'dispatch','en-route':'enroute','on-scene':'onscene','in-service':'service'}[ap[2]];const unit=apparatus.findIndex(a=>String(a.name||a.unit_number||'Responding apparatus')===ap[1]);if(unit>=0)mark(document.querySelector('[data-ap="'+unit+':'+k+'"]'));}
-  if(/^Patient \d+:/i.test(m)){const pm=document.getElementById('patientModal');if(/patient name/i.test(m))mark(pm?.querySelector('[name="name"]'));else if(/age or date of birth/i.test(m))mark(pm?.querySelector('[name="age"]')||pm?.querySelector('[name="dob"]'));else if(/patient narrative/i.test(m))mark(pm?.querySelector('[name="narrative"]'));else if(/disposition/i.test(m))mark(pm?.querySelector('[name="disposition"]'));else if(/care/i.test(m))mark(pm?.querySelector('[name="care"]')?.closest('.field'));}
+  if(/^Patient \d+:/i.test(m)){const pm=document.getElementById('patientModal');if(/patient name/i.test(m))mark(pm?.querySelector('[name="name"]'));else if(/age or date of birth/i.test(m))mark(pm?.querySelector('[name="age"]')||pm?.querySelector('[name="dob"]'));else if(/patient narrative/i.test(m))mark(pm?.querySelector('[name="narrative"]'));else if(/disposition/i.test(m))mark(pm?.querySelector('[name="disposition"]'));}
+  if(/enroute time|en-route time/i.test(m))mark($('enroute'));
+  if(/onscene time|on-scene time/i.test(m))mark($('onscene'));
+  if(/service time|in-service time/i.test(m))mark($('service'));
   if(/action|legacy action|no action/i.test(m))mark($('jfdActionControls')?.querySelector('label')||$('jfdActionControls'));
   if(/at least one responding apparatus/i.test(m))mark($('staffedApparatusChoices'));
  });
