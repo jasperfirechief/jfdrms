@@ -1,11 +1,8 @@
 (function(){
   const $=id=>document.getElementById(id);
   const escHtml=s=>typeof esc==="function"?esc(String(s??"")):String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  // The swap script can initialize before the RMS profile binding is available.
-  // Guard the lookup so a missing global profile cannot stop the entire RMS startup.
-  const currentProfile=()=>typeof profile!=="undefined"?profile:(window.profile||null);
-  const isAdmin=()=>currentProfile()?.app_role==="admin";
-  const isOfficer=()=>currentProfile()?.app_role==="officer"||isAdmin();
+  const isAdmin=()=>profile?.app_role==="admin";
+  const isOfficer=()=>profile?.app_role==="officer"||isAdmin();
   const personName=id=>{const p=personnel.find(x=>Number(x.id)===Number(id));return p?[p.first_name,p.last_name].filter(Boolean).join(" "):"Unknown member"};
   const dateFmt=d=>d?new Date(d+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"—";
   const dateCycle=d=>Math.floor((Date.parse(d+"T12:00:00Z")-Date.parse("2026-11-28T12:00:00Z"))/(28*86400000));
