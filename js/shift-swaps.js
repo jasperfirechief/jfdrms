@@ -1,8 +1,9 @@
 (function(){
   const $=id=>document.getElementById(id);
   const escHtml=s=>typeof esc==="function"?esc(String(s??"")):String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const isAdmin=()=>profile?.app_role==="admin";
-  const isOfficer=()=>profile?.app_role==="officer"||isAdmin();
+  const currentProfile=()=>typeof profile!=="undefined"?profile:(window.profile||null);
+  const isAdmin=()=>currentProfile()?.app_role==="admin";
+  const isOfficer=()=>currentProfile()?.app_role==="officer"||isAdmin();
   const personName=id=>{const p=personnel.find(x=>Number(x.id)===Number(id));return p?[p.first_name,p.last_name].filter(Boolean).join(" "):"Unknown member"};
   const dateFmt=d=>d?new Date(d+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"—";
   const dateCycle=d=>Math.floor((Date.parse(d+"T12:00:00Z")-Date.parse("2026-11-28T12:00:00Z"))/(28*86400000));
@@ -78,7 +79,7 @@
   }
   async function submitRequest(){
     if(!isOfficer()||!db)return alert("Only Officers and Administrators can submit shift swap requests.");
-    if(profile?.app_role==="officer"&&(!crew||!crew.length))return alert("Only an on-duty Shift Officer can submit a swap request.");
+    if(currentProfile()?.app_role==="officer"&&(!crew||!crew.length))return alert("Only an on-duty Shift Officer can submit a swap request.");
     const err=validateForm();if(err)return alert(err);
     const payload=formPayload();let q;const wasEditing=!!editing;
     if(editing){
