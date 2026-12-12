@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jasper Fire Department — Incident Report Layout Preview</title>
+<style>
+:root{--navy:#14243a;--navy2:#203750;--red:#a51f25;--blue:#28688d;--bg:#eef2f5;--card:#fff;--line:#d6dee6;--muted:#647282;--ink:#1d2935;--soft:#f5f7f9;--pale:#f8fafb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Arial,sans-serif}
+header{background:#101b2a;color:#fff;box-shadow:0 2px 12px #0002}.head{max-width:1500px;margin:auto;padding:13px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{display:flex;align-items:center;gap:13px}.mark{width:42px;height:42px;border:2px solid #d5dce5;border-radius:50%;display:grid;place-items:center;font-size:18px;font-weight:800;color:#fff}.brand strong{display:block;letter-spacing:.7px;font-size:15px}.brand small{display:block;color:#d3dce6;font-size:11px}.preview-tag{border:1px solid #9db0c2;color:#e5edf5;border-radius:20px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap}
+main{max-width:1500px;margin:20px auto 50px;padding:0 20px}.intro{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin:0 0 16px}.intro h1{font-size:25px;margin:0 0 4px}.intro p{margin:0;color:var(--muted)}.preview-note{background:#fff8e6;border:1px solid #e8d7a8;color:#6d5720;border-radius:8px;padding:9px 12px;font-size:12px;margin-bottom:14px}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 292px;gap:16px;align-items:start}.main-col{min-width:0}.section{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-bottom:14px;box-shadow:0 1px 2px #00000008;overflow:hidden}.section-head{display:flex;align-items:center;gap:10px;padding:12px 15px;background:#fff;border-bottom:1px solid var(--line)}.section-head h2{font-size:16px;margin:0}.section-head p{font-size:11px;color:var(--muted);margin:2px 0 0}.section-number{width:25px;height:25px;display:grid;place-items:center;border-radius:7px;background:#eaf0f5;color:var(--navy2);font-size:12px;font-weight:800;flex:none}.section-body{padding:15px}.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px}.field{grid-column:span 4;min-width:0}.field.half{grid-column:span 6}.field.two{grid-column:span 8}.field.full{grid-column:1/-1}.field.third{grid-column:span 3}.field label,.sub-label{display:block;font-size:12px;font-weight:700;margin:0 0 5px}.required{color:var(--red);font-size:10px;letter-spacing:.35px;font-weight:800;margin-left:5px;white-space:nowrap}.control{width:100%;min-height:37px;border:1px solid #cbd4dd;border-radius:7px;background:#fff;padding:8px 10px;color:#657381;font:13px Arial,sans-serif}.control.area{min-height:76px;display:block}.helper{font-size:10px;color:var(--muted);margin-top:4px}.subsection{margin:16px 0 8px;padding-top:12px;border-top:1px solid #e8edf1;font-size:11px;letter-spacing:.55px;text-transform:uppercase;font-weight:800;color:#526171}.subsection:first-child{margin-top:0;padding-top:0;border:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;border:1px solid #c7d1db;background:#fff;color:#23364a;border-radius:7px;padding:7px 10px;font-size:11px;font-weight:700}.btn.add{border-style:dashed;color:#235f83;border-color:#9bb3c5;background:#f8fbfd}.btn.primary{background:var(--navy2);border-color:var(--navy2);color:#fff}.btn.small{padding:5px 8px;font-size:10px}.row-between{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}.repeat-card{border:1px solid #d7e0e7;border-radius:8px;background:#fbfcfd;padding:11px;margin:9px 0}.repeat-title{font-size:12px;font-weight:800;margin:0 0 9px;display:flex;justify-content:space-between;gap:10px}.pill{display:inline-block;background:#edf2f6;color:#536474;border-radius:20px;padding:3px 8px;font-size:10px;font-weight:700}.radio-line{display:flex;gap:18px;align-items:center;min-height:37px}.radio-line span{font-size:12px;color:#344455}.radio-dot{display:inline-block;width:14px;height:14px;border:1px solid #9eacb8;border-radius:50%;vertical-align:-2px;margin-right:6px;background:#fff}
+.sidebar{position:sticky;top:14px}.side-card{background:#fff;border:1px solid var(--line);border-radius:10px;margin-bottom:13px;overflow:hidden}.side-head{padding:12px 14px;border-bottom:1px solid var(--line);font-size:14px;font-weight:800}.side-body{padding:13px}.progress{height:7px;background:#e8edf1;border-radius:10px;margin:8px 0 12px}.progress span{display:block;width:42%;height:100%;background:#3b789c;border-radius:10px}.check{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #edf0f2;font-size:11px;color:#445362}.check:last-child{border:0}.checkmark{width:15px;height:15px;border:1px solid #b8c3cc;border-radius:4px;flex:none}.side-actions{display:grid;gap:8px}.side-actions .btn{width:100%;min-height:36px}.status{font-size:10px;color:var(--muted);margin-top:9px;text-align:center}
+@media(max-width:1050px){.workspace{grid-template-columns:1fr}.sidebar{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.side-card{margin:0}}
+@media(max-width:680px){main{padding:0 10px;margin-top:13px}.head{padding:10px 12px}.intro{display:block}.preview-tag{display:inline-block;margin-top:8px}.sidebar{display:block}.side-card{margin-bottom:10px}.field,.field.half,.field.two,.field.third{grid-column:1/-1}.section-body{padding:12px}.section-head{padding:11px 12px}}
+</style>
+</head>
+<body>
+<header><div class="head"><div class="brand"><div class="mark">JFD</div><div><strong>JASPER FIRE DEPARTMENT</strong><small>10 18th Street East · Jasper, Alabama 35501 · 205-221-8509</small></div></div><span class="preview-tag">TEST PAGE · VISUAL LAYOUT ONLY</span></div></header>
+<main>
+<div class="intro"><div><h1>Incident Report</h1><p>Incident documentation · Layout concept for review</p></div><span class="pill">DRAFT PREVIEW</span></div>
+<div class="preview-note"><strong>Appearance preview only.</strong> These controls are visual examples. Nothing on this page saves, validates, changes a report, or sends information to NERIS.</div>
+<div class="workspace">
+<div class="main-col">
+<section class="section">
+<div class="section-head"><span class="section-number">1</span><div><h2>Incident Information</h2><p>Basic incident details, location, times, and narrative.</p></div></div>
+<div class="section-body"><div class="grid">
+<div class="field"><label>CAD / Incident Number <span class="required">REQUIRED</span></label><div class="control">Enter CAD number</div></div>
+<div class="field"><label>Incident Date <span class="required">REQUIRED</span></label><div class="control">MM/DD/YYYY</div></div>
+<div class="field"><label>Shift <span class="required">REQUIRED</span></label><div class="control">Select shift ▾</div></div>
+<div class="field"><label>Call Type <span class="required">REQUIRED</span></label><div class="control">Select call type ▾</div></div>
+<div class="field two"><label>Primary Incident Type <span class="required">REQUIRED</span></label><div class="control">Search NERIS incident type ▾</div></div>
+<div class="field full"><div class="row-between"><label>Secondary Incident Types</label><button class="btn add">+ Add Secondary Incident Type</button></div><div class="control">Additional incident type entries appear here</div></div>
+<div class="field full"><label>Incident Location <span class="required">REQUIRED</span></label><div class="control">Street address, city, state</div></div>
+<div class="field"><label>Location Type</label><div class="control">Select location type ▾</div></div>
+<div class="field"><label>Primary Location Use</label><div class="control">Select primary use ▾</div></div>
+<div class="field"><label>Secondary Location Use</label><div class="control">Select secondary use ▾</div></div>
+<div class="field"><label>Dispatch Time <span class="required">REQUIRED</span></label><div class="control">HH:MM</div></div>
+<div class="field"><label>En Route</label><div class="control">HH:MM</div></div>
+<div class="field"><label>On Scene</label><div class="control">HH:MM</div></div>
+<div class="field"><label>In Service</label><div class="control">HH:MM</div></div>
+<div class="field"><label>Cancelled</label><div class="control">HH:MM</div></div>
+<div class="field full"><label>Incident Narrative <span class="required">REQUIRED</span></label><div class="control area">Describe what happened, what crews found, actions taken, and the incident outcome.</div><div class="helper">A narrative of at least 10 characters is required to finish.</div></div>
+</div></div></section>
+<section class="section">
+<div class="section-head"><span class="section-number">2</span><div><h2>Property Details</h2><p>Location occupancy and property contacts. Add more than one owner or occupant when needed.</p></div></div>
+<div class="section-body"><div class="grid">
+<div class="field"><label>Location In Use?</label><div class="control">Select ▾</div></div><div class="field"><label>Used as Intended?</label><div class="control">Select ▾</div></div><div class="field"><label>Vacancy / Occupancy Condition</label><div class="control">Select ▾</div></div>
+</div>
+<div class="subsection">Owners</div>
+<div class="repeat-card"><div class="repeat-title"><span>Owner 1</span><span class="pill">Property contact</span></div><div class="grid"><div class="field"><label>Owner Name</label><div class="control">Full name</div></div><div class="field two"><label>Owner Address</label><div class="control">Street address</div></div><div class="field"><label>Phone</label><div class="control">Phone number</div></div><div class="field"><label>Insurance Company</label><div class="control">Company</div></div><div class="field"><label>Policy Number</label><div class="control">Policy number</div></div></div></div>
+<button class="btn add">+ Add Owner</button>
+<div class="subsection">Occupants</div>
+<div class="repeat-card"><div class="repeat-title"><span>Occupant 1</span><span class="pill">Property contact</span></div><div class="row-between"><span style="font-size:12px">☐ Same as Owner</span><span class="helper">Copies owner contact details</span></div><div class="grid"><div class="field"><label>Occupant Name</label><div class="control">Full name</div></div><div class="field two"><label>Occupant Address</label><div class="control">Street address</div></div><div class="field"><label>Phone</label><div class="control">Phone number</div></div></div></div>
+<button class="btn add">+ Add Occupant</button>
+</div></section>
+<section class="section">
+<div class="section-head"><span class="section-number">3</span><div><h2>People Involved</h2><p>Callers, witnesses, owners, occupants, and other non-patient people.</p></div></div>
+<div class="section-body"><div class="repeat-card"><div class="repeat-title"><span>Person 1</span><span class="pill">Person details</span></div><div class="grid"><div class="field"><label>Name</label><div class="control">Full name</div></div><div class="field"><label>Role</label><div class="control">Select role ▾</div></div><div class="field"><label>Phone</label><div class="control">Phone number</div></div><div class="field two"><label>Address</label><div class="control">Street address</div></div></div></div><button class="btn add">+ Add Person</button></div>
+</section>
+<section class="section">
+<div class="section-head"><span class="section-number">4</span><div><h2>Response & Personnel</h2><p>Apparatus, response times, assigned crews, other personnel, and mutual aid.</p></div></div>
+<div class="section-body">
+<div class="subsection">Responding Apparatus</div>
+<div class="repeat-card"><div class="repeat-title"><span>☐ Engine 1</span><span class="pill">Select apparatus to expand</span></div><div class="grid"><div class="field"><label>Dispatch <span class="required">REQUIRED WHEN APPARATUS SELECTED</span></label><div class="control">HH:MM</div></div><div class="field"><label>En Route</label><div class="control">HH:MM</div></div><div class="field"><label>On Scene</label><div class="control">HH:MM</div></div><div class="field"><label>In Service</label><div class="control">HH:MM</div></div><div class="field full"><label>Assigned Crew</label><div class="control">Select on-duty crew members</div></div></div></div>
+<div class="repeat-card"><div class="repeat-title"><span>☐ Rescue 1</span><span class="pill">Select apparatus to expand</span></div></div>
+<div class="subsection">Other Responding Apparatus</div><div class="control">Select additional apparatus ▾</div>
+<div class="subsection">Other Personnel</div><div class="control">Select department personnel</div><div style="margin-top:8px"><button class="btn add">+ Add Other Personnel</button></div>
+<div class="subsection">Fire Department Aid</div><div class="repeat-card"><div class="grid"><div class="field"><label>Given / Received</label><div class="control">Select ▾</div></div><div class="field"><label>Aid Type</label><div class="control">Select ▾</div></div><div class="field"><label>Agency</label><div class="control">Agency name</div></div></div></div><button class="btn add">+ Add Fire Department Aid</button>
+<div class="subsection">Non-Fire Department Aid</div><div class="repeat-card"><div class="grid"><div class="field"><label>Given / Received</label><div class="control">Select ▾</div></div><div class="field"><label>Aid Type</label><div class="control">Select ▾</div></div><div class="field"><label>Agency</label><div class="control">Agency name</div></div></div></div><button class="btn add">+ Add Non-Fire Department Aid</button>
+</div></section>
+<section class="section">
+<div class="section-head"><span class="section-number">5</span><div><h2>Actions Taken</h2><p>Record the action decision and any NERIS actions that apply.</p></div></div>
+<div class="section-body"><label>Was an action taken? <span class="required">REQUIRED</span></label><div class="radio-line"><span><i class="radio-dot"></i>Yes</span><span><i class="radio-dot"></i>No</span></div>
+<div class="repeat-card"><div class="repeat-title"><span>Action 1</span><span class="pill">NERIS action</span></div><div class="grid"><div class="field"><label>Primary Action</label><div class="control">Search primary action ▾</div></div><div class="field two"><label>Specific Action</label><div class="control">Select specific action ▾</div></div></div></div>
+<button class="btn add">+ Add Another Action</button><p class="helper">No action is preselected. Choose Yes and an applicable action, or No and the explicit no-action choice.</p>
+</div></section>
+<section class="section">
+<div class="section-head"><span class="section-number">6</span><div><h2>Incident People & Outcomes</h2><p>Document applicable casualties, exposures, hazards, rescues, and vehicles.</p></div></div>
+<div class="section-body">
+<div class="row-between"><div><strong style="font-size:12px">Casualties</strong><div class="helper">Add an entry for each applicable casualty.</div></div><button class="btn add">+ Add Casualty</button></div>
+<div class="row-between"><div><strong style="font-size:12px">Exposures</strong><div class="helper">Record exposed people, property, or surroundings as applicable.</div></div><button class="btn add">+ Add Exposure</button></div>
+<div class="row-between"><div><strong style="font-size:12px">Hazards</strong><div class="helper">Record hazards identified at the incident.</div></div><button class="btn add">+ Add Hazard</button></div>
+<div class="row-between"><div><strong style="font-size:12px">Rescues</strong><div class="helper">Record each rescue outcome.</div></div><button class="btn add">+ Add Rescue</button></div>
+<div class="row-between"><div><strong style="font-size:12px">Vehicles</strong><div class="helper">Vehicle details when applicable.</div></div><button class="btn add">+ Add Vehicle</button></div>
+</div></section>
+</div>
+<aside class="sidebar">
+<section class="side-card"><div class="side-head">Report Completion</div><div class="side-body"><div style="display:flex;justify-content:space-between;font-size:11px"><strong>Completion progress</strong><span>42%</span></div><div class="progress"><span></span></div>
+<div class="check"><i class="checkmark"></i><span>Incident information</span></div><div class="check"><i class="checkmark"></i><span>Location and required details</span></div><div class="check"><i class="checkmark"></i><span>Apparatus and response times</span></div><div class="check"><i class="checkmark"></i><span>Actions taken or no action</span></div><div class="check"><i class="checkmark"></i><span>Incident narrative</span></div><div class="check"><i class="checkmark"></i><span>Completed by and date</span></div><div class="status">Visual example of the existing RMS completion sidebar</div></div></section>
+<section class="side-card"><div class="side-head">Completion Details</div><div class="side-body"><div class="field full" style="margin-bottom:10px"><label>Completed By <span class="required">REQUIRED</span></label><div class="control">Signed-in user</div></div><div class="field full" style="margin-bottom:10px"><label>Completion Date <span class="required">REQUIRED</span></label><div class="control">MM/DD/YYYY</div></div><div class="field full"><label>Completion Notes</label><div class="control area">Additional completion notes, if needed.</div></div></div></section>
+<section class="side-card"><div class="side-head">Report Actions</div><div class="side-body"><div class="side-actions"><button class="btn">Save Draft</button><button class="btn">Save &amp; Close</button><button class="btn primary">Finish Report</button></div><div class="status">Buttons are inactive in this layout preview.</div></div></section>
+</aside>
+</div>
+</main>
+</body>
+</html>
