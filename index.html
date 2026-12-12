@@ -3015,26 +3015,27 @@ function buildNerisPayload(data){
     payload.medical_oxygen_hazard={presence};
   }
 
-  // Preserve compatibility with reports saved by the earlier sandbox form, which
-  // stored the selected location-use label under sandboxRecord.locationDetails.
+  // The earlier sandbox form stores this selection as a display label under
+  // sandboxRecord.locationDetails; resolve it to the NERIS category/subcategory pair.
   const primaryUse=data.rPrimaryUse||data.primary_use||data.sandboxRecord?.locationDetails?.primaryUse||
     ((data.primary_use_type&&data.primary_use_subtype)?String(data.primary_use_type)+"||"+String(data.primary_use_subtype):data.primary_use_type||"");
-  const secondaryUse=data.rSecondaryUse||data.secondary_use||
-    ((data.secondary_use_type&&data.secondary_use_subtype)?String(data.secondary_use_type)+"||"+String(data.secondary_use_subtype):"");
+  const secondaryUse=data.rSecondaryUse||"";
   const parseUse=v=>{
     const raw=String(v||"").trim();
     if(!raw)return null;
     const option=(window.NERIS_LOCATION_USES||[]).find(x=>x.value===raw||x.label===raw);
     const parts=String(option?.value||raw).split("||");
-    return parts.length===2&&parts[0]&&parts[1]?{type:parts[0],subtype:parts[1]}:null;
+    return parts.length===2&&parts[0]&&parts[1]?{use_type:parts[0],use_subtype:parts[1]}:null;
   };
   const usePrimary=parseUse(primaryUse),useSecondary=parseUse(secondaryUse);
   const locationUse={};
-  if(usePrimary){locationUse.use_type=usePrimary.type;locationUse.use_subtype=usePrimary.subtype;}
-  if(useSecondary){locationUse.use_secondary=true;locationUse.use_type_secondary=useSecondary.type;locationUse.use_subtype_secondary=useSecondary.subtype;}
-  if(data.rLocationInUse==="Yes"||data.rLocationInUse==="No")locationUse.use_status=data.rLocationInUse==="Yes";
-  if(data.rUsedAsIntended==="Yes"||data.rUsedAsIntended==="No")locationUse.use_intended=data.rUsedAsIntended==="Yes";
-  if(data.rVacancy)locationUse.use_vacancy=data.rVacancy;
+  if(usePrimary){locationUse.use_type=usePrimary.use_type;locationUse.use_subtype=usePrimary.use_subtype;}
+  if(useSecondary)locationUse.secondary_use=secondaryUse;
+  if(data.rLocationInUse){
+    locationUse.in_use={in_use:data.rLocationInUse==="Yes"};
+    if(data.rUsedAsIntended==="Yes"||data.rUsedAsIntended==="No")locationUse.in_use.intended=data.rUsedAsIntended==="Yes";
+  }
+  if(data.rVacancy)locationUse.vacancy_cause=data.rVacancy;
   if(Object.keys(locationUse).length)payload.base.location_use=locationUse;
 
   const actions=Array.isArray(data.actions_taken)?data.actions_taken.filter(Boolean):[];
