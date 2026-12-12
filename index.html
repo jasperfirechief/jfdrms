@@ -1958,18 +1958,17 @@ async function cancelReportEditing(){
 }
 function closeReportModal(){const m=$("reportModal");if(!m)return;m.classList.add("hiddenx");$("reportChooser").innerHTML="";$("incidentReportForm").innerHTML="";$("incidentReportForm").classList.add("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");$("reportModalChrome")?.classList.remove("hiddenx");$("reportFormClose")?.classList.add("hiddenx");$("reportModal").dataset.incidentId="";$("reportModal").dataset.cad="";$("reportModal").dataset.standalone="";window.jfdReportEditSession=null;}
 async function saveAndCloseReportModal(){
- const frame=$("jfdPermanentSandboxFrame");
+ const frame=$("jfdPermanentSandboxFrame"),form=$("incidentReportForm");
  try{
   if(frame&&frame.contentWindow&&typeof frame.contentWindow.jfdSandboxCollectRecord==="function"&&typeof window.jfdSaveSandboxDraft==="function"){
    const saved=await window.jfdSaveSandboxDraft(frame.contentWindow.jfdSandboxCollectRecord());
    if(!saved)throw new Error("The RMS did not confirm the saved report.");
+  }else if(form&&!form.classList.contains("hiddenx")&&window.currentReportKind){
+   if(window.jfdReportAutosaveTimer){clearTimeout(window.jfdReportAutosaveTimer);window.jfdReportAutosaveTimer=null;}
+   if(window.jfdReportAutosavePromise){await window.jfdReportAutosavePromise;window.jfdReportAutosavePromise=null;}
+   await saveReportDraft(window.currentReportKind,true);
   }else{
-   const form=$("incidentReportForm");
-   if(form&&!form.classList.contains("hiddenx")&&window.currentReportKind){
-    if(window.jfdReportAutosaveTimer){clearTimeout(window.jfdReportAutosaveTimer);window.jfdReportAutosaveTimer=null;}
-    if(window.jfdReportAutosavePromise){await window.jfdReportAutosavePromise;window.jfdReportAutosavePromise=null;}
-    await saveReportDraft(window.currentReportKind,true);
-   }else if(!frame||!frame.contentWindow)throw new Error("The report form is not ready.");
+   throw new Error("The report form is not ready. It remains open.");
   }
   closeReportModal();
  }catch(e){alert("The report could not be saved, so it remains open. "+(e?.message||String(e)));}
