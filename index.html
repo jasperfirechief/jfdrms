@@ -1925,7 +1925,7 @@ window.jfdReportEditSession=null;
 function jfdCloneReportValue(value){return value==null?value:JSON.parse(JSON.stringify(value));}
 function jfdBeginReportEditSession(cad,reportId,original,standalone=false){window.jfdReportEditSession={cad:String(cad||""),reportId:String(reportId||""),original:original?jfdCloneReportValue(original):null,existed:!!original,standalone:!!standalone};}
 async function cancelReportEditing(){const form=$("incidentReportForm");if(!form||form.classList.contains("hiddenx")){closeReportModal();return;}return saveAndCloseReport();}
-function closeReportModal(){const m=$("reportModal");if(!m)return;m.classList.add("hiddenx");$("reportChooser").innerHTML="";$("incidentReportForm").innerHTML="";$("incidentReportForm").classList.add("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");$("reportModalChrome")?.classList.remove("hiddenx");$("reportFormClose")?.classList.add("hiddenx");$("reportModal").dataset.incidentId="";$("reportModal").dataset.cad="";$("reportModal").dataset.standalone="";window.jfdReportEditSession=null;}
+function closeReportModal(){const m=$("reportModal");if(!m)return;if(window.jfdReportAutosaveTimer){clearTimeout(window.jfdReportAutosaveTimer);window.jfdReportAutosaveTimer=null;}m.classList.add("hiddenx");$("reportChooser").innerHTML="";$("incidentReportForm").innerHTML="";$("incidentReportForm").classList.add("hiddenx");$("reportIncidentBanner")?.classList.add("hiddenx");$("reportModalChrome")?.classList.remove("hiddenx");$("reportFormClose")?.classList.add("hiddenx");$("reportModal").dataset.incidentId="";$("reportModal").dataset.cad="";$("reportModal").dataset.standalone="";window.jfdReportEditSession=null;window.currentReportKind=null;window.jfdFlushReportAutosave=null;window.jfdScheduleReportAutosave=null;}
 function reportInput(id,label,value="",type="text",required=false,cls=""){return '<label class="text-sm font-semibold '+cls+'">'+label+(required?'<span class="ml-2 text-[10px] font-black uppercase text-red-700">Required</span>':'')+'<input id="'+id+'" type="'+type+'" value="'+esc(value??"")+'" '+(required?'required':'')+' class="w-full border rounded-lg p-2 mt-1 bg-white"></label>'}
 function reportSelect(id,label,opts,value="",required=false,cls=""){let list;if(Array.isArray(opts))list=opts;else if(opts&&typeof opts[Symbol.iterator]==="function"&&typeof opts!=="string")list=Array.from(opts);else if(opts&&typeof opts==="object")list=Object.values(opts);else list=opts==null||opts===""?[]:[opts];return '<label class="text-sm font-semibold '+cls+'">'+label+(required?' *':'')+'<select id="'+id+'" '+(required?'required':'')+' class="w-full border rounded-lg p-2 mt-1 bg-white"><option value="">Select...</option>'+list.map(o=>'<option value="'+esc(o)+'" '+(String(o)===String(value)?'selected':'')+'>'+esc(o)+'</option>').join("")+'</select></label>'}
 function reportArea(id,label,value="",cls=""){return '<label class="text-sm font-semibold '+cls+'">'+label+'<textarea id="'+id+'" rows="4" class="w-full border rounded-lg p-2 mt-1">'+esc(value??"")+'</textarea></label>'}
@@ -2445,6 +2445,7 @@ async function cancelCurrentReport(){
     alert("Unable to cancel this report: "+(e?.message||String(e)));
   }
 }
+function jfdSavedReportEditorKind(rep){const type=String(rep?.report_type||"");if(type.startsWith("pcr_"))return "pcr";if(type==="fire_neris_v2"&&!rep?.data?.sandboxRecord)return "fire";return "general";}
 async function editSavedReport(cad,reportId){
   try{
     const r=await db.from("incidents").select("*,incident_details(*)").eq("cad",cad).maybeSingle();
@@ -2458,7 +2459,7 @@ async function editSavedReport(cad,reportId){
     if(rep.status==="draft"&&profile?.app_role!=="admin"&&!canOps()&&String(rep.created_by||"")!==String(me?.id||""))return alert("You may reopen your own saved draft outside your on-duty access window. Another member's draft can be opened while you are on duty or within the two-hour grace period.");
     if(rep.status==="submitted_to_neris")return alert("This report has already been submitted to NERIS. Editing the local copy does not correct the submitted record. Follow the NERIS correction process first.");
     if(rep.status!=="draft"&&profile?.app_role!=="admin")return alert("Administrator access is required to edit a finished report.");
-    const kind=String(rep.report_type||"").startsWith("pcr_")?"pcr":"general";
+    const kind=jfdSavedReportEditorKind(rep);
     const modal=ensureReportModal();
     modal.dataset.incidentId=String(d.incident_id||"");modal.dataset.cad=String(i.cad||cad);modal.dataset.standalone="";modal.dataset.reportId=String(rep.report_id||"");
     modal.classList.remove("hiddenx");
@@ -3042,6 +3043,16 @@ async function submitReportToNeris(data,incidentId,explicitAdminReview=false,rep
   return {ok:true,neris:body};
 }
 async function saveReportDraft(kind,silent=false){
+  if(kind==="general"){
+    const previous=window.jfdReportSaveQueue||Promise.resolve();
+    const task=previous.catch(()=>{}).then(async()=>{
+      const child=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow;
+      if(!child?.jfdSandboxCollectRecord||typeof window.jfdSaveSandboxDraft!=="function")throw new Error("The redesigned incident report is not ready to save. No report data was changed.");
+      return window.jfdSaveSandboxDraft(child.jfdSandboxCollectRecord());
+    });
+    window.jfdReportSaveQueue=task;
+    return task;
+  }
   const previous=window.jfdReportSaveQueue||Promise.resolve();
   const task=previous.catch(()=>{}).then(async()=>{
     const status=$("reportSaveStatus");
@@ -3059,6 +3070,7 @@ async function saveReportDraft(kind,silent=false){
   return task;
 }
 async function saveReportDraftNow(kind,silent=false){
+  if(document.getElementById("jfdPermanentSandboxFrame"))throw new Error("The redesigned incident report must use its own save connection. The legacy save was blocked to protect the report.");
   const form=$("incidentReportForm");if(!form)throw new Error("The incident report form is not available; patient details were not saved.");
   const data=(typeof window.collectReportFormData==="function"?window.collectReportFormData():collectReportFormData()),m=$("reportModal"),incidentId=Number(m?.dataset.incidentId||0)||null;
   // Patient cards are the source of truth when saving a PCR. Collect them explicitly
