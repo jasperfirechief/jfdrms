@@ -4032,33 +4032,7 @@ async function runAdminTrainingHoursReport(){
 function printAdminTrainingHoursReport(){
  if(profile?.app_role!=="admin"||!window.jfdAdminTrainingPrintHtml)return;
  const w=window.open("","_blank");if(!w)return alert("Allow pop-ups to print the report.");
- w.document.write('<!doctype html><html><head><title>JFD Training Hours Report</title></head><body>'+window.jfdAdminTrainingPrintHtml+'<script>window.onload=function(){window.print()}<\/script><script>
-(function(){
-  let pullStartY=null;
-  function isHome(){return window.activeTab==="home"||document.getElementById("t-home")?.classList.contains("active");}
-  document.addEventListener("touchstart",function(event){
-    if(isHome()||event.touches.length!==1){pullStartY=null;return;}
-    pullStartY=event.touches[0].clientY;
-  },{capture:true,passive:true});
-  document.addEventListener("touchmove",function(event){
-    if(isHome()||pullStartY===null||event.touches.length!==1)return;
-    const delta=event.touches[0].clientY-pullStartY;
-    if(delta<=0)return;
-    let node=event.target instanceof Element?event.target:null;
-    while(node&&node!==document.body&&node!==document.documentElement){
-      const style=getComputedStyle(node);
-      const scrollable=/(auto|scroll)/.test(style.overflowY)&&node.scrollHeight>node.clientHeight+1;
-      if(scrollable){
-        if(node.scrollTop>0)return;
-        break;
-      }
-      node=node.parentElement;
-    }
-    if(window.scrollY<=0&&event.cancelable)event.preventDefault();
-  },{capture:true,passive:false});
-  ["touchend","touchcancel"].forEach(type=>document.addEventListener(type,()=>{pullStartY=null;},{capture:true,passive:true}));
-})();
-</script>
+ w.document.write('<!doctype html><html><head><title>JFD Training Hours Report</title></head><body>'+window.jfdAdminTrainingPrintHtml+'<script>window.onload=function(){window.print()}<\/script>
 </body></html>');w.document.close();
 }
 async function saveTrainingReport(){if(!canTraining())return alert("Training access is restricted.");const date=$("trainingDate").value,shift=$("trainingShift").value,selected=[...document.querySelectorAll(".jfdTrainingPerson:checked")];if(!date||!$("trainingSubject").value.trim()||!selected.length)return alert("Enter the subject and select at least one attendee.");const staff=await db.from("daily_staffing").select("staffing_id").eq("staffing_date",date).eq("shift",shift).maybeSingle();const mins=t=>{const p=(t||"").split(":").map(Number);return p.length===2?p[0]*60+p[1]:0};const attendees=selected.map(x=>{const p=personnel.find(y=>Number(y.id)===Number(x.value));return {personnel_id:Number(x.value),personnel_name:p?[p.first_name,p.last_name].join(" "):"Personnel",shift_at_training:shift,hours:Math.max(0,(mins($("trainingEnd").value)-mins($("trainingStart").value))/60)}});const payload={record_type:jfdTrainingSchedule?"daily":"additional",training_date:date,shift,staffing_id:staff.data?.staffing_id||null,schedule_id:jfdTrainingSchedule?.id||null,category:$("trainingCategory")?.value||"Uncategorized",subject:$("trainingSubject").value.trim(),lesson:$("trainingLesson").value.trim(),start_time:$("trainingStart").value||null,end_time:$("trainingEnd").value||null,instructor:$("trainingInstructor").value.trim()||null,location:$("trainingLocation").value.trim()||null,description:$("trainingDetails").value.trim()||null,notes:$("trainingNotes").value.trim()||null,conducted:true,signed_by:me.id,signed_by_name:(currentPersonnel()?[currentPersonnel().first_name,currentPersonnel().last_name].filter(Boolean).join(" "):"Officer"),signed_at:new Date().toISOString(),created_by:me.id};const ins=await db.from("training_records").insert(payload).select("id").single();if(ins.error)return alert(ins.error.message);const a=await db.from("training_attendees").insert(attendees.map(x=>({...x,training_record_id:ins.data.id})));if(a.error)return alert("Report saved; attendee save failed: "+a.error.message);alert("Training report saved and signed.");$("trainingNotes").value="";await loadTrainingPage()}
@@ -4212,3 +4186,30 @@ window.jfdFinishSandboxReport=async function(r){
 (function(){const audience=document.getElementById("emailAudience"),wrap=document.getElementById("emailShiftWrap");if(audience&&wrap){const update=()=>wrap.classList.toggle("hiddenx",audience.value!=="shift");audience.addEventListener("change",update);update();}})();
 </script>
 <script src="/js/neris-actions.js?v=20261209-3"></script>
+<script>
+(function(){
+  let pullStartY=null;
+  function isHome(){return window.activeTab==="home"||document.getElementById("t-home")?.classList.contains("active");}
+  document.addEventListener("touchstart",function(event){
+    if(isHome()||event.touches.length!==1){pullStartY=null;return;}
+    pullStartY=event.touches[0].clientY;
+  },{capture:true,passive:true});
+  document.addEventListener("touchmove",function(event){
+    if(isHome()||pullStartY===null||event.touches.length!==1)return;
+    const delta=event.touches[0].clientY-pullStartY;
+    if(delta<=0)return;
+    let node=event.target instanceof Element?event.target:null;
+    while(node&&node!==document.body&&node!==document.documentElement){
+      const style=getComputedStyle(node);
+      const scrollable=/(auto|scroll)/.test(style.overflowY)&&node.scrollHeight>node.clientHeight+1;
+      if(scrollable){
+        if(node.scrollTop>0)return;
+        break;
+      }
+      node=node.parentElement;
+    }
+    if(window.scrollY<=0&&event.cancelable)event.preventDefault();
+  },{capture:true,passive:false});
+  ["touchend","touchcancel"].forEach(type=>document.addEventListener(type,()=>{pullStartY=null;},{capture:true,passive:true}));
+})();
+</script>
