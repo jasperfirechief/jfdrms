@@ -1924,7 +1924,7 @@ function ensureReportModal(){
 window.jfdReportEditSession=null;
 function jfdCloneReportValue(value){return value==null?value:JSON.parse(JSON.stringify(value));}
 function jfdBeginReportEditSession(cad,reportId,original,standalone=false){window.jfdReportEditSession={cad:String(cad||""),reportId:String(reportId||""),original:original?jfdCloneReportValue(original):null,existed:!!original,standalone:!!standalone};}
-async async function saveAndCloseReport(kind){
+async function saveAndCloseReport(kind){
  try{
   if(kind)await saveReportDraft(kind,true);
   closeReportModal();
