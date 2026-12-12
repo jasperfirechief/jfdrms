@@ -366,14 +366,14 @@ function record(){return {completedBy:$('completedBy').value.trim(),completedAt:
 function renderRequiredMarkers(errors){
  document.querySelectorAll('[data-jfd-required]').forEach(n=>n.remove());
  const mark=el=>{if(!el)return;const field=el.closest('.field,.repeat')||el.parentElement;const label=field?.querySelector('label:not(.date-same)');if(label&&!label.querySelector('[data-jfd-required]')){const tag=document.createElement('span');tag.dataset.jfdRequired='1';tag.textContent=' REQUIRED';tag.style.cssText='color:#a51f25;font-weight:800;font-size:11px';label.appendChild(tag)}};
- const direct={'CAD / Incident Number':'cad','Incident date':'date','Shift':'shift','Call Type':'call','Primary Incident Type':'type','Incident location':'location','Location Type':'locationType','Primary Location Use':'primaryUse','Dispatch time':'dispatch','En Route time':'enroute','On Scene time':'onscene','In Service time':'service','Completed By':'completedBy','incident narrative':'narrative'};
+ const direct={'CAD / Incident Number':'cad','Incident date':'date','Shift':'shift','Call Type':'call','Primary Incident Type':'type','Incident location':'location','Location Type':'locationType','Primary Location Use':'primaryUse','Dispatch time':'dispatch','En Route time':'enroute','On Scene time':'onscene','In Service time':'service','Completed By':'completedBy','Completed date':'completedAt','incident narrative':'narrative'};
  errors.forEach(msg=>{
   const m=String(msg);
   for(const [phrase,id] of Object.entries(direct))if(m.toLowerCase().includes(phrase.toLowerCase()))mark($(id));
   if(/incident narrative or a PCR patient narrative/i.test(m))mark($('narrative'));
   const ap=m.match(/^(.+?): (dispatch|en-route|on-scene|in-service) time is required/i);
   if(ap){const k={'dispatch':'dispatch','en-route':'enroute','on-scene':'onscene','in-service':'service'}[ap[2]];const unit=apparatus.findIndex(a=>String(a.name||a.unit_number||'Responding apparatus')===ap[1]);if(unit>=0)mark(document.querySelector('[data-ap="'+unit+':'+k+'"]'));}
-  if(/^Patient \d+:/i.test(m)){const ix=Number((m.match(/^Patient (\d+):/)||[])[1])-1;const card=document.querySelectorAll('#patientsList .repeat')[ix];if(card)mark(card.querySelector('input,textarea,select'));}
+  if(/^Patient \d+:/i.test(m)){const pm=document.getElementById('patientModal');if(/patient name/i.test(m))mark(pm?.querySelector('[name="name"]'));else if(/age or date of birth/i.test(m))mark(pm?.querySelector('[name="age"]')||pm?.querySelector('[name="dob"]'));else if(/patient narrative/i.test(m))mark(pm?.querySelector('[name="narrative"]'));else if(/disposition/i.test(m))mark(pm?.querySelector('[name="disposition"]'));else if(/care/i.test(m))mark(pm?.querySelector('[name="care"]')?.closest('.field'));}
   if(/action|legacy action|no action/i.test(m))mark($('jfdActionControls')?.querySelector('label')||$('jfdActionControls'));
   if(/at least one responding apparatus/i.test(m))mark($('staffedApparatusChoices'));
  });
