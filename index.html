@@ -4187,7 +4187,7 @@ window.jfdFinishSandboxReport=async function(r){
 <script>
 (function(){
   let pullStartY=null;
-  function isHome(){return window.activeTab==="home"||document.getElementById("t-home")?.classList.contains("active");}
+  function isHome(){return !document.documentElement.classList.contains("jfd-disable-pull-refresh");}
   document.addEventListener("touchstart",function(event){
     if(isHome()||event.touches.length!==1){pullStartY=null;return;}
     pullStartY=event.touches[0].clientY;
