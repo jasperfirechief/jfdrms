@@ -2308,6 +2308,7 @@ async function startStandaloneReport(kind){
       throw new Error("Could not initialize the standalone report: "+(inserted.error?.message||"The database did not confirm the new report."));
     }
     if(!m.dataset.reportId)throw new Error("Could not assign a unique standalone report number. Please try opening the report again.");
+    jfdBeginReportEditSession(number,number,null,true);
     m.dataset.cad=number;
     const i={cad:number,type:"",location:"",dispatch_time:"",latitude:"",longitude:""};
     const d={rCad:number}; const meta={station:"",officer:"",crew:"",units:"",lat:"",lng:""};
