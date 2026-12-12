@@ -204,6 +204,12 @@ window.emailAllIncidentPdfs=async function(cad){
         if(typeof window.adminDeleteReportFromButton!=="function")throw new Error("The report deletion function is not available.");
         const result=await window.adminDeleteReportFromButton({dataset:{cad,reportId}});
         if(result===false)throw new Error("The report was not deleted.");
+        const remaining=await db.from("incidents").select("reports,incident_details(incident_id)").eq("cad",cad).maybeSingle();
+        if(remaining.error||!remaining.data)throw new Error(remaining.error?.message||"The report was deleted, but incident status could not be checked.");
+        const rows=Array.isArray(remaining.data.reports)?remaining.data.reports:[];
+        const detail=Array.isArray(remaining.data.incident_details)?remaining.data.incident_details[0]:remaining.data.incident_details;
+        if(detail?.incident_id){const status=rows.some(r=>r?.status==="ready_for_neris"||((r?.status==="complete"||r?.status==="completed")&&r?.finished_at))?"awaiting_neris":rows.some(r=>r?.status==="draft")?"in_progress":rows.length?"complete":"draft";const state=await db.from("incident_details").update({status}).eq("incident_id",detail.incident_id);if(state.error)throw new Error("The report was deleted, but incident card status could not be updated: "+state.error.message);}
+        await refreshAfterChange(cad);
       });
     });
   }
