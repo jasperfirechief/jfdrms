@@ -305,12 +305,15 @@ function validate(){
  const incidentDate=$('date').value||'';
  const dateFor=k=>document.querySelector('[data-main-time-same="'+k+'"]')?.checked!==false?incidentDate:document.querySelector('[data-main-time-date="'+k+'"]')?.value||incidentDate;
  const stamp=(date,time)=>{const t=jfdParseTime24(time);if(!date||!t)return NaN;const [y,m,d]=date.split('-').map(Number),[h,min]=t.split(':').map(Number);return [y,m,d,h,min].every(Number.isFinite)?Date.UTC(y,m-1,d,h,min):NaN};
- for(const [id,label] of [['dispatch','Dispatch'],['enroute','En Route'],['onscene','On Scene'],['service','In Service']])if(!validTime($(id).value))e.push(label+' time is required in 24-hour HH:MM format.');
+ for(const [id,label] of [['dispatch','Dispatch'],['enroute','En Route'],['onscene','On Scene']])if(!validTime($(id).value))e.push(label+' time is required in 24-hour HH:MM format.');
+ const incidentCancelled=!!String($('cancelled')?.value||'').trim()||(apparatus.length>0&&apparatus.every(a=>!!String(a.cancelled||'').trim()));
+ if(!incidentCancelled&&!validTime($('service').value))e.push('In Service time is required in 24-hour HH:MM format.');
  const mainSequence=['dispatch','enroute','onscene','cancelled','service'].filter(k=>String($(k).value||'').trim());let mainPrior=null;
  mainSequence.forEach(k=>{const t=stamp(dateFor(k),$(k).value);if(!Number.isFinite(t)){if(String($(k).value||'').trim())e.push(k+' time must use valid 24-hour HH:MM format.');return;}if(mainPrior!==null&&t<mainPrior)e.push(k+' time must not be earlier than the preceding incident response time. Check its date.');mainPrior=t;});
  if(!$('completedBy').value.trim())e.push('Completed By is required.');
- const narrativeCandidates=[$('narrative').value,...patients.map(p=>p?.narrative||p?.careNarrative||'')];
- if(!narrativeCandidates.some(v=>String(v||'').trim().length>=10))e.push('Enter at least 10 characters in the incident narrative or a PCR patient narrative.');
+ if(!$('completedAt').value)e.push('Completed date is required.');
+ if(patients.length){patients.forEach((p,i)=>{if(String(p.narrative||p.careNarrative||'').trim().length<10)e.push('Patient '+(i+1)+': patient narrative must contain at least 10 characters.');});}
+ else if(String($('narrative').value||'').trim().length<10)e.push('Enter at least 10 characters in the incident narrative.');
  if(!apparatus.length)e.push('At least one responding apparatus is required.');
  apparatus.forEach(a=>{
   const unit=a.name||a.unit_number||'Responding apparatus',dates=a.timeDates||{};
