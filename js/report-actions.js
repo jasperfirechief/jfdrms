@@ -140,3 +140,79 @@ window.emailAllIncidentPdfs=async function(cad){
     return b;
   }catch(e){alert(e?.message||String(e));return {ok:false,error:e?.message||String(e)}}
 };
+
+
+// Admin-only controls for reports awaiting NERIS review. These are injected only
+// into the Reports > Awaiting NERIS Review list; existing report actions are untouched.
+(function(){
+  function isAdmin(){try{return typeof profile!=="undefined"&&profile?.app_role==="admin";}catch{return false;}}
+  async function refreshAfterChange(cad){
+    if(typeof window.renderReports==="function")await window.renderReports();
+    if(typeof window.loadIncidents==="function")await window.loadIncidents();
+    if(typeof window.openReportView==="function")window.openReportView("ready_for_neris");
+  }
+  window.jfdRemoveReportFromReview=async function(cad,reportId){
+    if(!isAdmin())throw new Error("Administrator access required.");
+    if(!cad||!reportId)throw new Error("Report identifiers are missing.");
+    if(typeof ensureSupabaseClient==="function")await ensureSupabaseClient();
+    const q=await db.from("incidents").select("reports,incident_details(incident_id,status)").eq("cad",cad).maybeSingle();
+    if(q.error||!q.data)throw new Error(q.error?.message||"Incident not found.");
+    const reports=Array.isArray(q.data.reports)?q.data.reports.slice():[];
+    const matches=reports.filter(r=>String(r?.report_id||"")===String(reportId));
+    if(matches.length!==1)throw new Error("The report was not found or its ID is ambiguous.");
+    const report=matches[0];
+    if(!["ready_for_neris","complete","completed"].includes(String(report.status||""))||report.status==="submitted_to_neris")throw new Error("Only a report awaiting NERIS review can be returned to Draft.");
+    reports[reports.findIndex(r=>String(r?.report_id||"")===String(reportId))]={
+      ...report,status:"draft",finished_at:null,validation:null,review_returned_at:new Date().toISOString(),updated_at:new Date().toISOString()
+    };
+    const save=await db.from("incidents").update({reports,updated_at:new Date().toISOString()}).eq("cad",cad).select("cad").maybeSingle();
+    if(save.error||!save.data?.cad)throw new Error(save.error?.message||"The report status could not be saved.");
+    const verify=await db.from("incidents").select("reports,incident_details(incident_id)").eq("cad",cad).maybeSingle();
+    if(verify.error||!verify.data)throw new Error(verify.error?.message||"The updated report could not be verified.");
+    const persisted=(Array.isArray(verify.data.reports)?verify.data.reports:[]).find(r=>String(r?.report_id||"")===String(reportId));
+    if(!persisted||persisted.status!=="draft"||JSON.stringify(persisted.data)!==JSON.stringify(report.data))throw new Error("The report was not verified as a preserved draft.");
+    const details=Array.isArray(verify.data.incident_details)?verify.data.incident_details[0]:verify.data.incident_details;
+    if(details?.incident_id){
+      const remaining=verify.data.reports||[];
+      const status=remaining.some(r=>r?.status==="ready_for_neris"||((r?.status==="complete"||r?.status==="completed")&&r?.finished_at))?"awaiting_neris":remaining.some(r=>r?.status==="draft")?"in_progress":"draft";
+      const update=await db.from("incident_details").update({status}).eq("incident_id",details.incident_id);
+      if(update.error)throw new Error("The report was returned to Draft, but the incident card status could not be updated: "+update.error.message);
+    }
+    alert("Report returned to Draft. All saved report information was preserved.");
+    await refreshAfterChange(cad);
+    return true;
+  };
+  function injectControls(){
+    if(!isAdmin())return;
+    const root=document.getElementById("reportsList");if(!root)return;
+    const heading=[...root.querySelectorAll("h2")].find(h=>h.textContent.trim()==="Awaiting NERIS Review");
+    if(!heading)return;
+    root.querySelectorAll('[data-report-action="submit"]').forEach(submit=>{
+      const card=submit.closest(".border.rounded-2xl");if(!card||card.dataset.jfdReviewControls==="1")return;
+      const cad=submit.dataset.cad||"",reportId=submit.dataset.reportId||"";
+      if(!cad||!reportId)return;
+      card.dataset.jfdReviewControls="1";
+      const actions=submit.parentElement;
+      const make=(label,cls,handler)=>{
+        const b=document.createElement("button");b.type="button";b.textContent=label;b.className=cls;
+        b.addEventListener("click",async()=>{b.disabled=true;try{await handler();}catch(e){alert(e?.message||String(e));}finally{b.disabled=false;}});
+        actions.appendChild(b);
+      };
+      make("Remove from Review","border border-amber-600 text-amber-800 px-3 py-2 rounded-lg text-sm font-bold",()=>window.jfdRemoveReportFromReview(cad,reportId));
+      make("Delete Report","bg-red-700 text-white px-3 py-2 rounded-lg text-sm font-bold",async()=>{
+        if(!window.confirm("Are you sure you want to delete this incident report?\n\nCAD: "+cad+"\n\nThis permanently removes this report from JFDRMS. The CAD incident itself will remain."))return;
+        if(typeof window.adminDeleteReportFromButton!=="function")throw new Error("The report deletion function is not available.");
+        const result=await window.adminDeleteReportFromButton({dataset:{cad,reportId}});
+        if(result===false)throw new Error("The report was not deleted.");
+        const remaining=await db.from("incidents").select("reports,incident_details(incident_id)").eq("cad",cad).maybeSingle();
+        if(remaining.error||!remaining.data)throw new Error(remaining.error?.message||"The report was deleted, but incident status could not be checked.");
+        const rows=Array.isArray(remaining.data.reports)?remaining.data.reports:[];
+        const detail=Array.isArray(remaining.data.incident_details)?remaining.data.incident_details[0]:remaining.data.incident_details;
+        if(detail?.incident_id){const status=rows.some(r=>r?.status==="ready_for_neris"||((r?.status==="complete"||r?.status==="completed")&&r?.finished_at))?"awaiting_neris":rows.some(r=>r?.status==="draft")?"in_progress":rows.length?"complete":"draft";const state=await db.from("incident_details").update({status}).eq("incident_id",detail.incident_id);if(state.error)throw new Error("The report was deleted, but incident card status could not be updated: "+state.error.message);}
+        await refreshAfterChange(cad);
+      });
+    });
+  }
+  const start=()=>{const root=document.getElementById("reportsList");if(!root||root.dataset.jfdReviewObserver==="1")return;root.dataset.jfdReviewObserver="1";new MutationObserver(injectControls).observe(root,{childList:true,subtree:true});injectControls();};
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start,{once:true});else start();
+})();
