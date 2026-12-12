@@ -170,7 +170,7 @@ window.emailAllIncidentPdfs=async function(cad){
     const verify=await db.from("incidents").select("reports,incident_details(incident_id)").eq("cad",cad).maybeSingle();
     if(verify.error||!verify.data)throw new Error(verify.error?.message||"The updated report could not be verified.");
     const persisted=(Array.isArray(verify.data.reports)?verify.data.reports:[]).find(r=>String(r?.report_id||"")===String(reportId));
-    if(!persisted||persisted.status!=="draft"||persisted.data?.sandboxRecord!==report.data?.sandboxRecord)throw new Error("The report was not verified as a preserved draft.");
+    if(!persisted||persisted.status!=="draft"||JSON.stringify(persisted.data)!==JSON.stringify(report.data))throw new Error("The report was not verified as a preserved draft.");
     const details=Array.isArray(verify.data.incident_details)?verify.data.incident_details[0]:verify.data.incident_details;
     if(details?.incident_id){
       const remaining=verify.data.reports||[];
