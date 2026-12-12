@@ -2492,7 +2492,7 @@ async function editSavedReport(cad,reportId){
     const modal=ensureReportModal();
     modal.dataset.incidentId=String(d.incident_id||"");modal.dataset.cad=String(i.cad||cad);modal.dataset.standalone="";modal.dataset.reportId=String(rep.report_id||"");
     modal.classList.remove("hiddenx");
-    if(kind==="general")await window.jfdOpenGeneralReport(i,d,ur.data||[]);else await openIncidentReportForm(kind,i,d,ur.data||[]);
+    if(kind==="general")await renderReportChooser(i,d,ur.data||[]);else await openIncidentReportForm(kind,i,d,ur.data||[]);
     window.currentReportKind=kind;
     window.applyPreviousReportValues(rep.data||{});
     modal.dataset.reportId=String(rep.report_id||"");
