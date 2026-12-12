@@ -2284,9 +2284,10 @@ function jfdGenerateIncidentNumber(){
 }
 function newReport(){
   if(profile?.app_role!=="admin")return alert("Only administrators can access the Reports page and standalone reports.");
-  const m=ensureReportModal();m.dataset.incidentId="";m.dataset.cad="";m.dataset.standalone="1";m.dataset.reportId="";m.classList.remove("hiddenx");
+  const number=jfdGenerateIncidentNumber();
+  const m=ensureReportModal();m.dataset.incidentId="";m.dataset.cad=number;m.dataset.standalone="1";m.dataset.reportId="";m.dataset.pendingReportNumber=number;m.classList.remove("hiddenx");
   $("reportIncidentBanner")?.classList.add("hiddenx");
-  return window.jfdOpenGeneralReport({cad:"",type:"",location:"",dispatch_time:"",latitude:"",longitude:""},{rCad:""},[]);
+  return window.jfdOpenGeneralReport({cad:number,type:"",location:"",dispatch_time:"",latitude:"",longitude:""},{rCad:number},[]);
 }
 async function startStandaloneReport(kind){
   try{
@@ -2294,17 +2295,17 @@ async function startStandaloneReport(kind){
     if(!["fire","pcr"].includes(kind))throw new Error("Unknown standalone report type.");
     window.currentReportKind=kind;
     const m=ensureReportModal();m.dataset.incidentId="";m.dataset.standalone="1";
-    let number="";
+    let number=String(m.dataset.pendingReportNumber||"").trim();
     for(let attempt=0;attempt<10;attempt++){
-      number=jfdGenerateIncidentNumber();
+      if(!number)number=jfdGenerateIncidentNumber();
       const existing=await db.from("standalone_reports").select("report_id").eq("report_id",number).maybeSingle();
       if(existing.error)throw new Error("Could not check the standalone report number: "+existing.error.message);
-      if(existing.data)continue;
+      if(existing.data){number="";m.dataset.pendingReportNumber="";continue;}
       const reportType=kind==="pcr"?"pcr_neris_v2":"fire_neris_v2";
       const initialData={rCad:number};
       const inserted=await db.from("standalone_reports").insert({report_id:number,report_type:reportType,data:initialData,status:"draft",created_by:me?.id||null}).select("report_id").maybeSingle();
-      if(!inserted.error&&inserted.data?.report_id){number=String(inserted.data.report_id);m.dataset.reportId=number;break;}
-      if(inserted.error&&/duplicate|unique/i.test(inserted.error.message||""))continue;
+      if(!inserted.error&&inserted.data?.report_id){number=String(inserted.data.report_id);m.dataset.reportId=number;m.dataset.pendingReportNumber="";break;}
+      if(inserted.error&&/duplicate|unique/i.test(inserted.error.message||"")){number="";m.dataset.pendingReportNumber="";continue;}
       throw new Error("Could not initialize the standalone report: "+(inserted.error?.message||"The database did not confirm the new report."));
     }
     if(!m.dataset.reportId)throw new Error("Could not assign a unique standalone report number. Please try opening the report again.");
