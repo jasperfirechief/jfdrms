@@ -2706,7 +2706,7 @@ function completedReportSearchText(x){
 }
 function completedReportDate(x){
   const rep=x.rep||{},i=x.i||{};
-  return String(rep.updated_at||i.dispatch_time||"").slice(0,10);
+  return String(i.dispatch_time||rep.data?.rDate||rep.updated_at||"").slice(0,10);
 }
 function filterCompletedReports(){
   const el=$("completedReportSearchResults");if(!el)return;
