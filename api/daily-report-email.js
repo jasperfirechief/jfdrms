@@ -559,7 +559,7 @@ function incidentsForShift(rows,startUtc,endUtc){
 function completedIncidentReports(incident){
   return (Array.isArray(incident?.reports)?incident.reports:[]).filter(report=>{
     const status=String(report?.status||"").toLowerCase();
-    return status==="ready_for_neris"||(["complete","finished"].includes(status)&&!!(report.finished_at||report.completed_at||report.validation?.ok===true));
+    return status==="ready_for_neris"||status==="submitted_to_neris"||(["complete","finished"].includes(status)&&!!(report.finished_at||report.completed_at||report.validation?.ok===true));
   });
 }
 function completedStandaloneReports(rows){
