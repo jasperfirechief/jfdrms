@@ -692,9 +692,32 @@ async function handleManualShiftPackage(req,res,mode="email") {
   }catch(error){console.error("Manual shift report package failed",error);return res.status(500).json({error:error?.message||"Could not generate the shift report package."});}
 }
 
+async function proxyStaffingReadToRms(req,res,action) {
+  const authorization=String(req.headers.authorization||"");
+  if(!/^Bearer\\s+\\S+/i.test(authorization))return res.status(401).json({error:"Sign in required."});
+  const allowed=action==="clerk_staffing"?["view","from","to","date","shift"]:["from","to"];
+  const target=new URL("https://jfdrms.vercel.app/api/daily-report-email");
+  target.searchParams.set("action",action);
+  for(const key of allowed){
+    const value=req.query?.[key];
+    if(typeof value==="string"&&value)target.searchParams.set(key,value);
+  }
+  try{
+    const upstream=await fetch(target.toString(),{method:"GET",headers:{Authorization:authorization,Accept:"application/json"}});
+    const body=await upstream.text();
+    res.setHeader("Cache-Control","no-store");
+    res.setHeader("Content-Type",upstream.headers.get("content-type")||"application/json");
+    return res.status(upstream.status).send(body);
+  }catch(error){
+    console.error("RMS staffing read proxy failed",action,error);
+    return res.status(502).json({error:"The RMS staffing service could not be reached."});
+  }
+}
+
 export default async function handler(req,res) {
   let emailRunId=null,runShiftStart=null,runShiftEnd=null;
   if(req.method!=="GET"&&req.method!=="POST") return res.status(405).json({error:"Method not allowed"});
+  if(req.method==="GET"&&["clerk_staffing","special_events","shift_calendar_events"].includes(String(req.query?.action||""))&&!SUPABASE_SERVICE_KEY)return proxyStaffingReadToRms(req,res,String(req.query.action));
   if(req.method==="GET"&&req.query?.action==="clerk_staffing")return handleClerkStaffing(req,res);
   if(req.method==="GET"&&req.query?.action==="special_events")return handleSpecialEvents(req,res);
   if(req.method==="GET"&&req.query?.action==="shift_calendar_events")return handleShiftCalendarEvents(req,res);
