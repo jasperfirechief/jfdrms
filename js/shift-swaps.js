@@ -161,27 +161,51 @@
     const proposed=[[x.member_one_id,x.member_one_regular_date],[x.member_one_id,x.member_one_swap_date],[x.member_two_id,x.member_two_regular_date],[x.member_two_id,x.member_two_swap_date]];
     for(const row of q.data||[]){
       const occupied=[[row.member_one_id,row.member_one_regular_date],[row.member_one_id,row.member_one_swap_date],[row.member_two_id,row.member_two_regular_date],[row.member_two_id,row.member_two_swap_date]];
-      if(proposed.some(a=>occupied.some(b=>Number(a[0])===Number(b[0])&&a[1]===b[1])))return row;
+      if(proposed.some(a=>occupied.some(b=>Number(a[0])===Number(b[0])&&a[1]===b[1])))return {conflict:row};
     }
-    const ev=await db.from("daily_staffing_events").select("personnel_id,replacement_personnel_id,effective_date").eq("event_type","swap").in("effective_date",[x.member_one_regular_date,x.member_two_regular_date]);
+    const expected=[
+      {key:"one",date:x.member_one_regular_date,person:x.member_one_id,replacement:x.member_two_id,full:x.member_two_full_shift,start:x.member_two_start_time,end:x.member_two_end_time},
+      {key:"two",date:x.member_two_regular_date,person:x.member_two_id,replacement:x.member_one_id,full:x.member_one_full_shift,start:x.member_one_start_time,end:x.member_one_end_time}
+    ];
+    const ev=await db.from("daily_staffing_events").select("event_id,personnel_id,replacement_personnel_id,effective_date,is_full_shift,start_time,end_time").eq("event_type","swap").in("effective_date",[x.member_one_regular_date,x.member_two_regular_date]);
     if(ev.error)throw ev.error;
-    for(const row of ev.data||[]){const occupied=[[row.personnel_id,row.effective_date],[row.replacement_personnel_id,row.effective_date]];if(proposed.some(a=>occupied.some(b=>Number(a[0])===Number(b[0])&&a[1]===b[1])))return row;}
-    return null;
+    const existing={one:null,two:null};
+    for(const row of ev.data||[]){
+      const match=expected.find(item=>
+        item.date===row.effective_date&&Number(item.person)===Number(row.personnel_id)&&
+        Number(item.replacement)===Number(row.replacement_personnel_id)&&
+        Boolean(item.full)===Boolean(row.is_full_shift)&&
+        (item.full||(String(item.start||"")===String(row.start_time||"")&&String(item.end||"")===String(row.end_time||"")))
+      );
+      if(match){
+        if(existing[match.key])return {conflict:row};
+        existing[match.key]=row.event_id;
+        continue;
+      }
+      const overlaps=[[row.personnel_id,row.effective_date],[row.replacement_personnel_id,row.effective_date]];
+      if(proposed.some(a=>overlaps.some(b=>Number(a[0])===Number(b[0])&&a[1]===b[1])))return {conflict:row};
+    }
+    return {existing};
   }
   async function approveRequest(id){
     if(!isAdmin())return alert("Administrator approval is required.");
     const x=requestCache.find(r=>r.swap_id===id);if(!x||x.status!=="pending")return;
     if(!confirm("Approve this swap and add both personnel changes to the staffing calendar?"))return;
-    let a=null,b=null;
+    let a=null,b=null;const created=[];
     try{
-      const conflict=await findSwapConflict(x);if(conflict)throw new Error("This member or one of these dates is already involved in another pending or approved shift swap. Resolve the other request first.");
-      a=await addCalendarEvent(x.member_one_regular_date,x.member_one_regular_shift,x.member_one_id,x.member_two_id,x.member_two_full_shift,x.member_two_start_time,x.member_two_end_time,"Approved shift swap · "+id);
-      b=await addCalendarEvent(x.member_two_regular_date,x.member_two_regular_shift,x.member_two_id,x.member_one_id,x.member_one_full_shift,x.member_one_start_time,x.member_one_end_time,"Approved shift swap · "+id);
-      const u=await db.from("shift_swap_requests").update({status:"approved",reviewed_by:me.id,reviewed_at:new Date().toISOString(),approved_at:new Date().toISOString(),member_one_calendar_event_id:a,member_two_calendar_event_id:b}).eq("swap_id",id).eq("status","pending").select("swap_id").maybeSingle();
+      const check=await findSwapConflict(x);
+      if(check.conflict)throw new Error("This member or one of these dates is already involved in another pending or approved shift swap. Resolve the other request first.");
+      const existing=check.existing||{};
+      if(existing.one)a=existing.one;
+      else{a=await addCalendarEvent(x.member_one_regular_date,x.member_one_regular_shift,x.member_one_id,x.member_two_id,x.member_two_full_shift,x.member_two_start_time,x.member_two_end_time,"Approved shift swap · "+id);created.push(a);}
+      if(existing.two)b=existing.two;
+      else{b=await addCalendarEvent(x.member_two_regular_date,x.member_two_regular_shift,x.member_two_id,x.member_one_id,x.member_one_full_shift,x.member_one_start_time,x.member_one_end_time,"Approved shift swap · "+id);created.push(b);}
+      const now=new Date().toISOString();
+      const u=await db.from("shift_swap_requests").update({status:"approved",reviewed_by:me.id,reviewed_at:now,approved_at:now,member_one_calendar_event_id:a,member_two_calendar_event_id:b}).eq("swap_id",id).eq("status","pending").select("swap_id").maybeSingle();
       if(u.error||!u.data?.swap_id)throw u.error||new Error("Request status was not updated.");
-      await loadRequests();await refreshPending();await refreshCalendarForSwap(x);alert("Swap approved and added to the staffing calendar.");
+      await loadRequests();await refreshPending();await refreshCalendarForSwap(x);alert("Swap approved. Any existing matching staffing entry was retained, and only missing calendar entries were added.");
     }catch(e){
-      const cleanupError=await removeCalendarEvents([a,b]);
+      const cleanupError=await removeCalendarEvents(created);
       alert("Approval was not completed. "+(cleanupError?"Calendar cleanup needs administrator attention: "+cleanupError.message+". ":"No partial calendar change was kept. ")+(e.message||e));
     }
   }
