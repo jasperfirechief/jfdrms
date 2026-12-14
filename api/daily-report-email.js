@@ -694,7 +694,7 @@ async function handleManualShiftPackage(req,res,mode="email") {
 
 async function proxyStaffingReadToRms(req,res,action) {
   const authorization=String(req.headers.authorization||"");
-  if(!/^Bearer\\s+\\S+/i.test(authorization))return res.status(401).json({error:"Sign in required."});
+  if(!/^Bearer\s+\S+/i.test(authorization))return res.status(401).json({error:"Sign in required."});
   const allowed=action==="clerk_staffing"?["view","from","to","date","shift"]:["from","to"];
   const target=new URL("https://jfdrms.vercel.app/api/daily-report-email");
   target.searchParams.set("action",action);
