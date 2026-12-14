@@ -1,5 +1,7 @@
 import { makePdf } from "./report-pdf.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { JFD_LOGO_JPG } from "./jfd-logo-data.js";
+import sharp from "sharp";
 import { handleSpecialEvents } from "../lib/special-events.js";
 import { handleShiftCalendarEvents } from "../lib/shift-calendar-events.js";
 import { handleClerkStaffing } from "../lib/clerk-staffing.js";
@@ -97,24 +99,52 @@ function fmtDateTime(iso) {
   return new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",month:"2-digit",day:"2-digit",year:"numeric",hour:"numeric",minute:"2-digit"}).format(new Date(iso));
 }
 
+async function embedJfdLogo(pdf) {
+  const raw=String(JFD_LOGO_JPG||"");
+  const encoded=(raw.includes(",")?raw.slice(raw.indexOf(",")+1):raw).replace(/[\s\u200B]+/g,"");
+  const bytes=Buffer.from(encoded,"base64");
+  if(bytes.length<8)throw new Error("JFD logo image data is empty or incomplete");
+  try{return await pdf.embedJpg(bytes);}catch(jpgError){
+    try{return await pdf.embedJpg(Buffer.concat([bytes,Buffer.from([0xff,0xd9])]));}catch(repairedJpgError){
+      try{return await pdf.embedPng(await sharp(bytes).rotate().png().toBuffer());}
+      catch(pngError){throw new Error("JFD department logo could not be embedded in the PDF.");}
+    }
+  }
+}
+
 async function makeTablePdf(title, sections) {
   const pdf = await PDFDocument.create();
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const logo = await embedJfdLogo(pdf);
+  const logoDims=logo.scaleToFit(64,48);
   const W=612,H=792,margin=40,contentW=W-margin*2;
-  const red=rgb(.78,.05,.05),gray=rgb(.35,.39,.45);
-  let page=pdf.addPage([W,H]),y=H-margin;
-  let header;
-  const ensure = (h=16) => { if(y-h<margin){page=pdf.addPage([W,H]);y=H-margin;if(header)header();return true;} return false; };
+  const red=rgb(.62,.04,.04),navy=rgb(.08,.14,.22),gray=rgb(.34,.39,.45),mid=rgb(.78,.82,.87),white=rgb(1,1,1);
+  let page=pdf.addPage([W,H]),y=H-92;
+  const drawHeader=()=>{
+    page.drawRectangle({x:0,y:H-70,width:W,height:70,color:white});
+    page.drawImage(logo,{x:margin,y:H-60+(48-logoDims.height)/2,width:logoDims.width,height:logoDims.height});
+    page.drawText("JASPER FIRE DEPARTMENT",{x:margin+78,y:H-27,size:15,font:bold,color:navy});
+    page.drawText("10 18th Street East · Jasper, Alabama 35501 · 205-221-8509",{x:margin+78,y:H-41,size:7.5,font:regular,color:gray});
+    page.drawText(title,{x:margin+78,y:H-56,size:10,font:bold,color:red});
+    page.drawLine({start:{x:margin,y:H-70},end:{x:W-margin,y:H-70},thickness:1,color:mid});
+    y=H-92;
+  };
+  const footer=()=>{
+    page.drawLine({start:{x:margin,y:35},end:{x:W-margin,y:35},thickness:.6,color:mid});
+    page.drawText("JFD RMS • Jasper Fire Department",{x:margin,y:23,size:7,font:regular,color:gray});
+    page.drawText("Page "+(pdf.getPages().indexOf(page)+1),{x:W-margin-42,y:23,size:7,font:regular,color:gray});
+  };
+  const newPage=()=>{footer();page=pdf.addPage([W,H]);drawHeader();};
+  const ensure = (h=16) => { if(y-h<55){newPage();return true;} return false; };
   const wrap = (value,size=9,font=regular) => {
     const words=clean(value).split(/\s+/).filter(Boolean),lines=[];let line="";
     for(const w of words){const t=line?line+" "+w:w;if(font.widthOfTextAtSize(t,size)>contentW-125){if(line)lines.push(line);line=w;}else line=t;}
     if(line)lines.push(line);return lines;
   };
-  header = () => {ensure(78);page.drawRectangle({x:margin,y:y-58,width:contentW,height:58,borderWidth:1,borderColor:rgb(.78,.82,.87),color:rgb(1,1,1)});page.drawCircle({x:margin+30,y:y-29,size:22,borderWidth:2,borderColor:red,color:rgb(1,1,1)});page.drawText("JFD",{x:margin+19,y:y-33,size:8,font:bold,color:red});page.drawText("JASPER FIRE DEPARTMENT",{x:margin+64,y:y-21,size:15,font:bold,color:rgb(.12,.16,.22)});page.drawText("10 18th Street East · Jasper, Alabama 35501 · 205-221-8509",{x:margin+64,y:y-35,size:7.5,font:regular,color:gray});page.drawText(title,{x:margin+64,y:y-50,size:10,font:bold,color:red});y-=72;};
-  header();
+  drawHeader();
   for(const section of sections){
-    if(section.newPage){page=pdf.addPage([W,H]);y=H-margin;header();}
+    if(section.newPage)newPage();
     ensure(28);page.drawText(clean(section.title),{x:margin,y,size:12,font:bold,color:red});y-=16;
     for(const row of section.rows||[]){
       const label=clean(row[0]),value=clean(row[1]);if(!value)continue;
@@ -125,8 +155,7 @@ async function makeTablePdf(title, sections) {
       for(const more of lines.slice(1)){ensure(14);page.drawText(more,{x:margin+125,y,size:9,font:regular});y-=12;}
     }
   }
-  const pages=pdf.getPages();
-  pages.forEach((p,i)=>p.drawText("Jasper Fire Department • "+title+" • Page "+(i+1)+" of "+pages.length,{x:margin,y:18,size:7,font:regular,color:gray}));
+  footer();
   return pdf.save();
 }
 
@@ -374,7 +403,7 @@ async function sendEmail(attachments,shiftStart,shiftEnd,incidentCount,reportCou
 async function handleDepartmentEmail(req,res) {
   try {
     if(!SUPABASE_SERVICE_KEY||!process.env.BREVO_API_KEY||!process.env.BREVO_FROM_EMAIL)throw new Error("Email service is not configured.");
-    const token=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+    const token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
     if(!token)return res.status(401).json({error:"Sign in required."});
     const auth=await fetch(SUPABASE_URL+"/auth/v1/user",{headers:{apikey:"sb_publishable_oiWaymVcSB3UuhzNsO5kSg_ghVfnOwz",Authorization:"Bearer "+token}});
     if(!auth.ok)return res.status(401).json({error:"Invalid session."});
@@ -402,7 +431,7 @@ async function handleDepartmentEmail(req,res) {
       recipients=[...(personnelRecipients||[]),...(userRecipients||[])];
     }
     const senderEmail=String(user.email||"").trim().toLowerCase();
-    const emails=[...new Set([...(recipients||[]).map(x=>String(x.email||"").trim().toLowerCase()),senderEmail].filter(x=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(x)))];
+    const emails=[...new Set([...(recipients||[]).map(x=>String(x.email||"").trim().toLowerCase()),senderEmail].filter(x=>/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(x)))];
     if(!emails.length)return res.status(400).json({error:"No active recipients with valid email addresses were found."});
     await sendDepartmentMail({
       to:emails[0],bcc:emails.slice(1),
@@ -415,7 +444,7 @@ async function handleDepartmentEmail(req,res) {
 async function handleStaffingEmail(req,res){
   try{
     if(!SUPABASE_SERVICE_KEY||!process.env.BREVO_API_KEY||!process.env.BREVO_FROM_EMAIL)throw new Error("Email service is not configured.");
-    const token=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+    const token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
     if(!token)return res.status(401).json({error:"Sign in required."});
     const auth=await fetch(SUPABASE_URL+"/auth/v1/user",{headers:{apikey:"sb_publishable_oiWaymVcSB3UuhzNsO5kSg_ghVfnOwz",Authorization:"Bearer "+token}});
     if(!auth.ok)return res.status(401).json({error:"Invalid session."});
@@ -441,7 +470,7 @@ async function handleStaffingEmail(req,res){
     if(!ids.size)return res.status(400).json({error:"No personnel are recorded for this shift."});
     const people=await supa("personnel?select=email&id=in.("+[...ids].map(encodeURIComponent).join(",")+")");
     const senderEmail=String(user.email||"").trim().toLowerCase();
-    const emails=[...new Set([...(people||[]).map(p=>String(p.email||"").trim().toLowerCase()),senderEmail].filter(e=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(e)))];
+    const emails=[...new Set([...(people||[]).map(p=>String(p.email||"").trim().toLowerCase()),senderEmail].filter(e=>/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(e)))];
     if(!emails.length)return res.status(400).json({error:"No valid email addresses found for this shift."});
     await sendDepartmentMail({to:emails[0],bcc:emails.slice(1),subject:"Jasper Fire Department: "+String(subject).trim().slice(0,180),text:String(message).trim().slice(0,20000)});
     return res.status(200).json({ok:true,recipient_count:emails.length,sender_copy_included:true,staffing_date:date,shift});
