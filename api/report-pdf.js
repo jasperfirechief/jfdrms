@@ -721,7 +721,7 @@ let page,y,pageNo=0;
    fullText("Incident Narrative",firstVal(fd.rNarrative,incident.narrative));
  }
 
- if(hasVal(fd.rCompletedBy)||hasVal(fd.completedBy)||hasVal(fd.report_completed_by)){
+ if(hasVal(fireReport?.pdf_creator_name)||hasVal(fd.rCompletedBy)||hasVal(fd.completedBy)||hasVal(fd.report_completed_by)||hasVal(fireReport?.completed_by)){
    section("Report Completion");
    field("Person Completing Report",firstVal(fireReport?.pdf_creator_name,fd.rCompletedBy,fd.completedBy,fd.report_completed_by,fireReport?.completed_by));
  }
