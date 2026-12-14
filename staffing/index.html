@@ -65,6 +65,9 @@ async function loadMonth(){
  if(staff.error)throw staff.error;
  const rows=staff.data||[];
  let byDate;
+ let specialEventMap={},shiftEventMap={};
+ try{const result=await getEvents(from,to,"special_events");for(const e of result.events||[])(specialEventMap[e.event_date]??=[]).push(e)}catch(error){console.warn("Special-event calendar load failed",error)}
+ try{const result=await getEvents(from,to,"shift_calendar_events");for(const e of result.events||[])(shiftEventMap[e.event_date]??=[]).push(e)}catch(error){console.warn("Shift-event calendar load failed",error)}
  if(clerkMode){byDate=new Map(rows.map(x=>[String(x.staffing_date).slice(0,10),{...x,isComplete:true}]))}
  else {
   const ids=rows.map(x=>Number(x.staffing_id)).filter(Boolean);
@@ -80,8 +83,9 @@ async function loadMonth(){
  let cells=[];
  for(let i=0;i<first.getDay();i++)cells.push('<div class="day rounded-lg bg-slate-50"></div>');
  for(let d=1;d<=days;d++){
-  const key=localDate(new Date(y,m,d)),sh=shiftFor(key),s=byDate.get(key);
-  cells.push('<button data-date="'+key+'" class="day relative overflow-hidden text-left border rounded-lg p-2 '+(key===selected?'selected ':'')+(key===localDate(new Date())?'today ':'')+'"><span class="absolute top-0 right-0 w-6 h-6" style="background:'+shiftColor(sh)+';clip-path:polygon(0 0,100% 0,100% 100%)"></span><span class="absolute top-1 right-1 text-white text-[9px] font-black">'+sh+'</span><b class="text-sm">'+d+'</b>'+(s?(s.isComplete?'<span class="block text-[10px] text-green-700 mt-2 font-bold">Staffing saved</span>':'<span class="block text-[10px] text-amber-700 mt-2 font-bold">Incomplete staffing</span>'):'')+'</button>');
+  const key=localDate(new Date(y,m,d)),sh=shiftFor(key),s=byDate.get(key),anchor=Date.UTC(2026,10,28),stamp=Date.UTC(y,m,d),cycleDay=Math.round((stamp-anchor)/86400000),periodDay=((cycleDay%28)+28)%28,periodStart=periodDay===0,kelley=isKelley(key),events=specialEventMap[key]||[],shiftEvents=shiftEventMap[key]||[];
+  const eventBadge=events.length?'<span class="block rounded bg-blue-700 text-white px-1 py-0.5 text-[9px] font-black mt-1">EVENT'+(events.length>1?' · '+events.length:'')+'</span>':'',shiftBadge=shiftEvents.length?'<span class="block rounded bg-blue-700 text-white px-1 py-0.5 text-[9px] font-black mt-1">SHIFT EVENT'+(shiftEvents.length>1?' · '+shiftEvents.length:'')+'</span>':'';
+  cells.push('<button data-date="'+key+'" class="day relative overflow-hidden text-left border rounded-lg p-2 '+(key===selected?'selected ':'')+(key===localDate(new Date())?'today ':'')+(periodStart?' ring-2 ring-slate-400 ':'')+'"><span class="absolute top-0 right-0 w-6 h-6" style="background:'+shiftColor(sh)+';clip-path:polygon(0 0,100% 0,100% 100%)"></span><span class="absolute top-1 right-1 text-white text-[9px] font-black">'+sh+'</span><b class="text-sm">'+d+'</b>'+(periodStart?'<span class="inline-block rounded bg-slate-200 px-1 text-[9px] font-bold">28-DAY</span>':'')+(kelley?'<span class="absolute left-0 right-0 top-1/2 h-1.5 -translate-y-1/2 bg-yellow-400 pointer-events-none"></span>':'')+(s?'<span class="block text-[10px] text-green-700 mt-2 font-bold">Staffing saved</span>':'<span class="block text-[10px] text-red-700 mt-2 font-bold">Staffing scheduled</span>')+(s&&!s.isComplete?'<span class="block text-[9px] text-slate-600">Incomplete</span>':'')+eventBadge+shiftBadge+'</button>');
  }
  $("calendar").innerHTML=cells.join("");
  $("calendar").querySelectorAll("[data-date]").forEach(b=>b.onclick=()=>selectDate(b.dataset.date));
