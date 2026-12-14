@@ -62,7 +62,7 @@ async function fetchIncidentForPdf(cad,auth){
  // Resolve the original report author from created_by. PDF identity must not
  // change to the currently logged-in reviewer/editor or NERIS submitter.
  const reports=Array.isArray(incident.reports)?incident.reports:[];
- const ids=[...new Set(reports.map(r=>String(r?.created_by||r?.data?.completedByUserId||"").trim()).filter(Boolean))];
+ const ids=[...new Set(reports.map(r=>String(r?.data?.completedByUserId||r?.created_by||"").trim()).filter(Boolean))];
  if(ids.length){
    try{
      const url=SUPABASE_URL+"/rest/v1/users?select=user_id,first_name,last_name&user_id=in.("+ids.map(encodeURIComponent).join(",")+")";
@@ -70,7 +70,7 @@ async function fetchIncidentForPdf(cad,auth){
      let nr;try{nr=await fetch(url,{headers:{apikey:SUPABASE_KEY,Authorization:auth},signal:nameCtl.signal})}finally{clearTimeout(nameTimer)}
      if(nr.ok){
        const names=await nr.json(),byId=new Map((names||[]).map(u=>[String(u.user_id),[u.first_name,u.last_name].filter(Boolean).join(" ").trim()]));
-       incident.reports=reports.map(r=>({...r,pdf_creator_name:byId.get(String(r?.created_by||r?.data?.completedByUserId||""))||r?.pdf_creator_name||null}));
+       incident.reports=reports.map(r=>({...r,pdf_creator_name:byId.get(String(r?.data?.completedByUserId||r?.created_by||""))||r?.pdf_creator_name||null}));
      }else console.warn("PDF creator names could not be resolved:",nr.status);
    }catch(nameError){console.warn("PDF creator names could not be resolved:",nameError?.message||nameError)}
  }
