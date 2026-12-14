@@ -3203,7 +3203,7 @@ async function validateAndFinishReport(kind){
     const validation=nerisEligible?await validateIncidentForNeris(kind,data,incidentId,m.dataset.cad||""):{ok:true,errors:[],warnings:[],department_only:true};
     if(!validation.ok)return alert("This report is not ready for NERIS Review. Complete only the information NERIS requires for this incident:\n\n"+(validation.errors||[]).join("\n"));
     delete data.validationAcknowledgements;
-    const editingId=String(m?.dataset.reportId||"").trim(),report={report_id:editingId||crypto.randomUUID(),report_type:reportType,status:nerisEligible?"ready_for_neris":"completed_department_only",data,updated_at:new Date().toISOString(),created_by:me?.id||null,completed_by:completedByName,completed_at:data.completedAt,validation};
+    const editingId=String(m?.dataset.reportId||"").trim(),priorReport=editingId?reports.find(x=>String(x?.report_id||"")===editingId):null,report={report_id:editingId||crypto.randomUUID(),report_type:reportType,status:nerisEligible?"ready_for_neris":"completed_department_only",data,updated_at:new Date().toISOString(),created_by:priorReport?.created_by||me?.id||null,completed_by:priorReport?.completed_by||completedByName,completed_at:data.completedAt,validation};
     const existingIndex=editingId?reports.findIndex(x=>String(x?.report_id||"")===editingId):-1;
     if(editingId&&existingIndex<0)throw new Error("This saved report could not be found. No duplicate was created; reopen the report and try again.");
     if(existingIndex>=0)reports[existingIndex]={...reports[existingIndex],...report};else reports.unshift(report);
