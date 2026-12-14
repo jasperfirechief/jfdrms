@@ -101,7 +101,7 @@ function fmtDateTime(iso) {
 
 async function embedJfdLogo(pdf) {
   const raw=String(JFD_LOGO_JPG||"");
-  const encoded=(raw.includes(",")?raw.slice(raw.indexOf(",")+1):raw).replace(/[\\s\\u200B]+/g,"");
+  const encoded=(raw.includes(",")?raw.slice(raw.indexOf(",")+1):raw).replace(/[\s\u200B]+/g,"");
   const bytes=Buffer.from(encoded,"base64");
   if(bytes.length<8)throw new Error("JFD logo image data is empty or incomplete");
   try{return await pdf.embedJpg(bytes);}catch(jpgError){
@@ -138,7 +138,7 @@ async function makeTablePdf(title, sections) {
   const newPage=()=>{footer();page=pdf.addPage([W,H]);drawHeader();};
   const ensure = (h=16) => { if(y-h<55){newPage();return true;} return false; };
   const wrap = (value,size=9,font=regular) => {
-    const words=clean(value).split(/\\s+/).filter(Boolean),lines=[];let line="";
+    const words=clean(value).split(/\s+/).filter(Boolean),lines=[];let line="";
     for(const w of words){const t=line?line+" "+w:w;if(font.widthOfTextAtSize(t,size)>contentW-125){if(line)lines.push(line);line=w;}else line=t;}
     if(line)lines.push(line);return lines;
   };
@@ -403,7 +403,7 @@ async function sendEmail(attachments,shiftStart,shiftEnd,incidentCount,reportCou
 async function handleDepartmentEmail(req,res) {
   try {
     if(!SUPABASE_SERVICE_KEY||!process.env.BREVO_API_KEY||!process.env.BREVO_FROM_EMAIL)throw new Error("Email service is not configured.");
-    const token=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+    const token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
     if(!token)return res.status(401).json({error:"Sign in required."});
     const auth=await fetch(SUPABASE_URL+"/auth/v1/user",{headers:{apikey:"sb_publishable_oiWaymVcSB3UuhzNsO5kSg_ghVfnOwz",Authorization:"Bearer "+token}});
     if(!auth.ok)return res.status(401).json({error:"Invalid session."});
@@ -431,7 +431,7 @@ async function handleDepartmentEmail(req,res) {
       recipients=[...(personnelRecipients||[]),...(userRecipients||[])];
     }
     const senderEmail=String(user.email||"").trim().toLowerCase();
-    const emails=[...new Set([...(recipients||[]).map(x=>String(x.email||"").trim().toLowerCase()),senderEmail].filter(x=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(x)))];
+    const emails=[...new Set([...(recipients||[]).map(x=>String(x.email||"").trim().toLowerCase()),senderEmail].filter(x=>/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(x)))];
     if(!emails.length)return res.status(400).json({error:"No active recipients with valid email addresses were found."});
     await sendDepartmentMail({
       to:emails[0],bcc:emails.slice(1),
@@ -444,7 +444,7 @@ async function handleDepartmentEmail(req,res) {
 async function handleStaffingEmail(req,res){
   try{
     if(!SUPABASE_SERVICE_KEY||!process.env.BREVO_API_KEY||!process.env.BREVO_FROM_EMAIL)throw new Error("Email service is not configured.");
-    const token=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+    const token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
     if(!token)return res.status(401).json({error:"Sign in required."});
     const auth=await fetch(SUPABASE_URL+"/auth/v1/user",{headers:{apikey:"sb_publishable_oiWaymVcSB3UuhzNsO5kSg_ghVfnOwz",Authorization:"Bearer "+token}});
     if(!auth.ok)return res.status(401).json({error:"Invalid session."});
@@ -470,7 +470,7 @@ async function handleStaffingEmail(req,res){
     if(!ids.size)return res.status(400).json({error:"No personnel are recorded for this shift."});
     const people=await supa("personnel?select=email&id=in.("+[...ids].map(encodeURIComponent).join(",")+")");
     const senderEmail=String(user.email||"").trim().toLowerCase();
-    const emails=[...new Set([...(people||[]).map(p=>String(p.email||"").trim().toLowerCase()),senderEmail].filter(e=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(e)))];
+    const emails=[...new Set([...(people||[]).map(p=>String(p.email||"").trim().toLowerCase()),senderEmail].filter(e=>/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(e)))];
     if(!emails.length)return res.status(400).json({error:"No valid email addresses found for this shift."});
     await sendDepartmentMail({to:emails[0],bcc:emails.slice(1),subject:"Jasper Fire Department: "+String(subject).trim().slice(0,180),text:String(message).trim().slice(0,20000)});
     return res.status(200).json({ok:true,recipient_count:emails.length,sender_copy_included:true,staffing_date:date,shift});
