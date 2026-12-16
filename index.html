@@ -3579,8 +3579,41 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
       const entries=[];
       records.forEach(r=>(Array.isArray(r?.data?.patients)?r.data.patients:[]).forEach((p,i)=>entries.push({p,i,reportId:String(r.report_id||""),reportType:r.report_type||"PCR",isCurrent:String(r.report_id||"")===String(modalRoot?.dataset.reportId||currentReportId)})));
       if(!entries.length)currentPatients.forEach((p,i)=>entries.push({p,i,reportId:currentReportId,reportType:"Current PCR",isCurrent:true}));
-      list.innerHTML=entries.length?entries.map(entry=>`<div class="flex items-center justify-between gap-3 rounded-xl border p-3"><div class="min-w-0"><div class="font-bold">${jfdEscapeHtml(entry.p.name||("Patient "+(entry.i+1)))}</div><div class="text-xs text-slate-500">${jfdEscapeHtml([entry.p.dob,entry.p.chief,entry.p.transportDisposition].filter(Boolean).join(" · ")||"Patient details saved")}</div><div class="text-xs text-slate-400">${entry.isCurrent?"Current PCR":"Saved in another PCR for this incident"}</div></div>${entry.isCurrent?`<button type="button" class="rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white" data-edit-patient="${entry.i}">Edit Details</button>`:`<span class="text-xs font-semibold text-slate-500">Open that PCR to edit</span>`}</div>`).join(""):`<p class="rounded-xl border border-dashed p-5 text-sm text-slate-500">No saved patient records were found for this incident yet.</p>`;
-      list.querySelectorAll("[data-edit-patient]").forEach(button=>button.addEventListener("click",()=>window.jfdSelectPatientToEdit(Number(button.dataset.editPatient))));
+      const renderPatientEntries=()=>{
+        list.innerHTML=entries.length?entries.map(entry=>`<div class="flex items-center justify-between gap-3 rounded-xl border p-3"><div class="min-w-0"><div class="font-bold">${jfdEscapeHtml(entry.p.name||("Patient "+(entry.i+1)))}</div><div class="text-xs text-slate-500">${jfdEscapeHtml([entry.p.dob,entry.p.chief,entry.p.transportDisposition].filter(Boolean).join(" · ")||"Patient details saved")}</div><div class="text-xs text-slate-400">${entry.isCurrent?"Current PCR":"Saved in another PCR for this incident"}</div></div><div class="flex shrink-0 flex-wrap gap-2">${entry.isCurrent?`<button type="button" class="rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white" data-edit-patient="${entry.i}">Edit</button>`:""}<button type="button" class="rounded-lg bg-red-700 px-3 py-2 text-sm font-bold text-white" data-remove-patient-report="${jfdEscapeHtml(entry.reportId)}" data-remove-patient-index="${entry.i}" data-remove-patient-name="${jfdEscapeHtml(entry.p.name||("Patient "+(entry.i+1)))}">Remove</button></div></div>`).join(""):`<p class="rounded-xl border border-dashed p-5 text-sm text-slate-500">No saved patient records were found for this incident yet.</p>`;
+        list.querySelectorAll("[data-edit-patient]").forEach(button=>button.addEventListener("click",()=>window.jfdSelectPatientToEdit(Number(button.dataset.editPatient))));
+        list.querySelectorAll("[data-remove-patient-report]").forEach(button=>button.addEventListener("click",()=>confirmRemovePatient(button.dataset.removePatientReport,Number(button.dataset.removePatientIndex),button.dataset.removePatientName||"this patient")));
+      };
+      const confirmRemovePatient=(targetReportId,targetIndex,patientName)=>{
+        const confirmModal=document.createElement("div");confirmModal.className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/70 p-4";
+        confirmModal.innerHTML=`<div role="dialog" aria-modal="true" class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><h3 class="text-lg font-black">Remove Patient?</h3><p class="mt-3 text-sm text-slate-700">Are you sure you wish to remove <strong>${jfdEscapeHtml(patientName)}</strong>? This removes only this patient's PCR from this report. The incident and all other patient records will remain.</p><div class="mt-6 flex justify-end gap-3"><button type="button" data-cancel-remove class="rounded-lg border px-4 py-2 font-bold">Cancel</button><button type="button" data-confirm-remove class="rounded-lg bg-red-700 px-4 py-2 font-bold text-white">Remove Patient</button></div></div>`;
+        document.body.appendChild(confirmModal);
+        const close=()=>confirmModal.remove();
+        confirmModal.querySelector("[data-cancel-remove]").addEventListener("click",close);
+        confirmModal.addEventListener("click",e=>{if(e.target===confirmModal)close()});
+        confirmModal.querySelector("[data-confirm-remove]").addEventListener("click",async()=>{
+          const removeButton=confirmModal.querySelector("[data-confirm-remove]");removeButton.disabled=true;removeButton.textContent="Removing…";
+          try{
+            const latest=await db.from("incidents").select("reports").eq("cad",cad).maybeSingle();
+            if(latest.error)throw new Error(latest.error.message);
+            const savedReports=Array.isArray(latest.data?.reports)?latest.data.reports:[];
+            const reportIndex=savedReports.findIndex(r=>String(r?.report_id||"")===String(targetReportId));
+            if(reportIndex<0)throw new Error("The patient's PCR could not be found. Refresh the patient list and try again.");
+            const updatedReports=savedReports.map((r,idx)=>idx===reportIndex?{...r,data:{...(r.data||{}),patients:(Array.isArray(r.data?.patients)?r.data.patients:[]).filter((_,i)=>i!==targetIndex)}}:r);
+            const saved=await db.from("incidents").update({reports:updatedReports}).eq("cad",cad);
+            if(saved.error)throw new Error(saved.error.message);
+            const entryIndex=entries.findIndex(e=>String(e.reportId)===String(targetReportId)&&Number(e.i)===targetIndex);
+            if(entryIndex>=0)entries.splice(entryIndex,1);
+            if(String(targetReportId)===String(currentReportId)){
+              window.jfdPatientState=(window.jfdPatientState||[]).filter((_,i)=>i!==targetIndex);
+              if(!window.jfdPatientState.length)window.jfdPatientState=[{}];
+              jfdRenderPatients(window.jfdPatientState);
+            }
+            close();renderPatientEntries();
+          }catch(error){console.error("Unable to remove patient PCR",error);removeButton.disabled=false;removeButton.textContent="Remove Patient";alert("Unable to remove patient: "+(error?.message||String(error)));}
+        });
+      };
+      renderPatientEntries();
     }catch(e){console.error("Unable to load incident patient list",e);list.innerHTML='<p class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">Unable to load saved patients. Please try again.</p>'}
   };
   window.jfdSelectPatientToEdit=function(index){
