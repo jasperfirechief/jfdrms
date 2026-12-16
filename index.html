@@ -4286,7 +4286,7 @@ window.jfdFinishSandboxReport=async function(r){
    if(Number.isNaN(cadDispatchDate.getTime()))throw new Error("The CAD dispatch timestamp is invalid. Contact an RMS administrator before finishing this report.");
    const parts=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(cadDispatchDate).filter(x=>x.type!=="literal").map(x=>[x.type,x.value]));
    const cadLocalDate=parts.year+"-"+parts.month+"-"+parts.day,cadLocalTime=parts.hour+":"+parts.minute;
-   const localMinute=(date,time)=>{const dm=String(date||"").match(/^(\\d{4})-(\\d{2})-(\\d{2})$/),tm=String(time||"").match(/^([01]\\d|2[0-3]):([0-5]\\d)$/);if(!dm||!tm)return NaN;return Date.UTC(Number(dm[1]),Number(dm[2])-1,Number(dm[3]),Number(tm[1]),Number(tm[2]));};
+   const localMinute=(date,time)=>{const dm=String(date||"").match(/^(\d{4})-(\d{2})-(\d{2})$/),tm=String(time||"").match(/^([01]\d|2[0-3]):([0-5]\d)$/);if(!dm||!tm)return NaN;return Date.UTC(Number(dm[1]),Number(dm[2])-1,Number(dm[3]),Number(tm[1]),Number(tm[2]));};
    const reportDate=String(saved.data?.timeDates?.dispatch||saved.data?.sandboxRecord?.timeDates?.dispatch||saved.data?.rDate||"").slice(0,10);
    const reportDispatch=String(saved.data?.times?.dispatch||saved.data?.sandboxRecord?.times?.dispatch||"").trim();
    const reportStamp=localMinute(reportDate,reportDispatch),cadStamp=localMinute(cadLocalDate,cadLocalTime);
