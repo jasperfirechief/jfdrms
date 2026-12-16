@@ -4276,6 +4276,29 @@ window.jfdFinishSandboxReport=async function(r){
  const saved=await window.jfdSaveSandboxDraft(r);
  const localErrors=child?.jfdSandboxValidateRecord?child.jfdSandboxValidateRecord():[];
  if(localErrors.length)throw new Error("This report remains saved as a draft. Correct these items before finishing:\\n\\n"+localErrors.join("\\n"));
+ // Cross-check the entered incident dispatch against the authoritative CAD dispatch timestamp.
+ const cadTimeCheck=await db.from("incidents").select("dispatch_time").eq("cad",ctx.cad).maybeSingle();
+ if(cadTimeCheck.error)throw new Error("Unable to verify the CAD dispatch time: "+cadTimeCheck.error.message);
+ if(!cadTimeCheck.data)throw new Error("The CAD incident record could not be found to verify response times.");
+ const cadDispatchRaw=String(cadTimeCheck.data.dispatch_time||"").trim();
+ if(cadDispatchRaw){
+   const cadDispatchDate=new Date(cadDispatchRaw);
+   if(Number.isNaN(cadDispatchDate.getTime()))throw new Error("The CAD dispatch timestamp is invalid. Contact an RMS administrator before finishing this report.");
+   const parts=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(cadDispatchDate).filter(x=>x.type!=="literal").map(x=>[x.type,x.value]));
+   const cadLocalDate=parts.year+"-"+parts.month+"-"+parts.day,cadLocalTime=parts.hour+":"+parts.minute;
+   const localMinute=(date,time)=>{const dm=String(date||"").match(/^(\\d{4})-(\\d{2})-(\\d{2})$/),tm=String(time||"").match(/^([01]\\d|2[0-3]):([0-5]\\d)$/);if(!dm||!tm)return NaN;return Date.UTC(Number(dm[1]),Number(dm[2])-1,Number(dm[3]),Number(tm[1]),Number(tm[2]));};
+   const reportDate=String(saved.data?.timeDates?.dispatch||saved.data?.sandboxRecord?.timeDates?.dispatch||saved.data?.rDate||"").slice(0,10);
+   const reportDispatch=String(saved.data?.times?.dispatch||saved.data?.sandboxRecord?.times?.dispatch||"").trim();
+   const reportStamp=localMinute(reportDate,reportDispatch),cadStamp=localMinute(cadLocalDate,cadLocalTime);
+   if(!Number.isFinite(reportStamp)||reportStamp!==cadStamp)throw new Error("This report remains a draft. Incident dispatch must match CAD dispatch ("+cadLocalDate+" "+cadLocalTime+"). The entered report time is "+(reportDate||"undated")+" "+(reportDispatch||"blank")+". Correct the dispatch time before finishing.");
+   const units=saved.data?.sandboxRecord?.response?.apparatus||[];
+   for(const unit of units){
+     const unitName=String(unit.name||unit.unit_number||"Apparatus");
+     const unitDate=String(unit.timeDates?.dispatch||reportDate||"").slice(0,10),unitTime=String(unit.dispatch||"").trim();
+     const unitStamp=localMinute(unitDate,unitTime);
+     if(Number.isFinite(unitStamp)&&unitStamp<cadStamp)throw new Error("This report remains a draft. "+unitName+" dispatch ("+unitDate+" "+unitTime+") is earlier than CAD dispatch ("+cadLocalDate+" "+cadLocalTime+"). Correct the unit dispatch time before finishing.");
+   }
+ }
  const readiness=await validateIncidentForNeris("general",saved.data,ctx.incidentId,ctx.cad);
  if(!readiness.ok)throw new Error("This report is not ready for NERIS Review. Complete only the information NERIS requires for this incident:\n\n"+(readiness.errors||[]).join("\n"));
  const q=await db.from("incidents").select("reports").eq("cad",ctx.cad).maybeSingle();
