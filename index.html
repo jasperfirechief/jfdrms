@@ -3213,7 +3213,7 @@ async function validateAndFinishReport(kind){
     const verified=(Array.isArray(verify.data?.reports)?verify.data.reports:[]).find(x=>String(x?.report_id||"")===String(report.report_id));if(!verified||verified.status!==report.status||verified.data?.completedAt!==data.completedAt)throw new Error("The finished report edit did not persist correctly; its status was not confirmed.");
     const otherNerisReady=reports.some(x=>String(x?.report_id||"")!==String(report.report_id)&&jfdReportNeedsNeris(x));
     const otherDrafts=reports.some(x=>String(x?.report_id||"")!==String(report.report_id)&&String(x?.status||"draft")==="draft");
-    const nextIncidentStatus=otherDrafts?"in_progress":(nerisEligible||otherNerisReady?"awaiting_neris":"complete");
+    const nextIncidentStatus=otherDrafts?"draft":(nerisEligible||otherNerisReady?"awaiting_neris":"complete");
     const st=await db.from("incident_details").update({status:nextIncidentStatus,report_by:me?.id||null}).eq("incident_id",incidentId);if(st.error)throw new Error(st.error.message);
     alert(nerisEligible?"Incident validated and sent to the NERIS review queue for an administrator.":"Patient Care Report completed and saved for department records only. It will not be sent to NERIS.");closeReportModal();await loadIncidents();if(profile?.app_role==="admin")await renderNerisReviewQueue();
   }catch(e){alert(e?.message||String(e))}
@@ -4257,7 +4257,7 @@ window.jfdFinishSandboxReport=async function(r){
  const persisted=(Array.isArray(check.data?.reports)?check.data.reports:[]).find(x=>String(x?.report_id||"")===String(saved.report_id));
  if(!persisted||persisted.status!=="ready_for_neris"||!persisted.validation)throw new Error("The report finish could not be verified. Reopen the report and check its status.");
  const remainingDrafts=reports.some(x=>String(x?.report_id||"")!==String(saved.report_id)&&String(x?.status||"draft")==="draft");
- const nextStatus=remainingDrafts?"in_progress":"awaiting_neris";
+ const nextStatus=remainingDrafts?"draft":"awaiting_neris";
  const up=await db.from("incident_details").update({status:nextStatus,report_by:(typeof me!=="undefined"?me?.id:window.me?.id)||null}).eq("incident_id",ctx.incidentId);if(up.error)throw new Error(up.error.message);
  const st=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow?.document.getElementById("state");
  if(st)st.textContent="FINISHED · SAVED TO JFD RMS";
