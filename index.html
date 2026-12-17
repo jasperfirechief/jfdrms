@@ -4289,6 +4289,12 @@ window.jfdSaveSandboxDraft=function(r){
   return window.jfdSaveSandboxDraftUnlocked(r);
  });
 };
+const jfdSaveReportDraftUnlocked=saveReportDraft;
+saveReportDraft=async function(kind,silent=false){
+ const usesSandbox=kind==="general"&&!!document.getElementById("jfdPermanentSandboxFrame");
+ if(usesSandbox)return jfdSaveReportDraftUnlocked(kind,silent);
+ return window.jfdSandboxQueueTask(()=>jfdSaveReportDraftUnlocked(kind,silent));
+};
 window.jfdCancelEnRoute=async function(payload){
  const ctx=window.jfdSandboxIncidentContext(),cad=String(ctx.cad||payload?.cad||"").trim(),incidentId=Number(ctx.incidentId||0);
  if(!cad||!incidentId)throw new Error("The incident record is missing. Close this form and reopen the incident.");
