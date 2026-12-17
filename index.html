@@ -1397,8 +1397,19 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   const dr=await db.from("incident_details").select("incident_id").eq("incident_id",incidentId).maybeSingle();
   if(dr.error)throw new Error(dr.error.message);
   if(!dr.data)return {ok:false,errors:["Incident detail record not found."],warnings:[]};
-  const fireTypes=Array.isArray(currentData?.incident_types)?currentData.incident_types:[currentData?.rPrimaryIncidentType||""];
-  const isFire=fireTypes.some(x=>/^FIRE\|/.test(String(x||""))||String(x||"")==="FIRE");
+  // Reports may contain a nested legacy editor snapshot. Prefer the explicit
+  // NERIS primary/secondary incident types and never infer "fire" from the
+  // report form kind (all non-PCR incident reports use the same form).
+  const validationData=currentData?.data&&typeof currentData.data==="object"
+    ?{...currentData.data,...currentData}
+    :(currentData||{});
+  const fireTypes=[
+    ...(Array.isArray(validationData.incident_types)?validationData.incident_types:[]),
+    validationData.rPrimaryIncidentType,
+    ...(Array.isArray(validationData.rSecondaryIncidentTypes)?validationData.rSecondaryIncidentTypes:[])
+  ].filter(Boolean).map(x=>String(x).trim().toUpperCase());
+  const hasMedicalType=fireTypes.some(x=>x==="MEDICAL"||x.startsWith("MEDICAL|")||x.startsWith("MEDICAL||"));
+  const isFire=!hasMedicalType&&fireTypes.some(x=>x==="FIRE"||x.startsWith("FIRE|")||x.startsWith("FIRE||"));
   if(isFire){
     const missing=[];
     if(!currentData.rFireLoc)missing.push("Fire Location is required for a fire incident.");
