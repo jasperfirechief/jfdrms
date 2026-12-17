@@ -3358,7 +3358,7 @@ async function loadIncidents(){
   list.innerHTML=recentIncidents.map(i=>{
     const d=details.find(x=>Number(x.incident_id)===Number(i.incident_id)||x.cad===i.cad)||{};
     const reports=Array.isArray(i.reports)?i.reports:[];
-    const reportCount=reports.length;
+    const reportCount=reports.filter(x=>x?.report_type!=="cancelled_en_route").length;
     const draftReports=reports.filter(x=>String(x?.status||"draft")==="draft"&&x?.report_type!=="cancelled_en_route");
     const incidentStatus=String(d.status||"");
     const hasUnfinishedReports=draftReports.length>0;
