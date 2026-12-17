@@ -4247,20 +4247,27 @@ window.jfdLoadSandboxReport=async function(){
  if(sr.error)console.warn("Unable to load dispatch-shift staffing for incident",sr.error);
  else if(sr.data){
   const [rows,st]=await Promise.all([
-   db.from("daily_app_assignments").select("assignment_id,station_id,apparatus_id,daily_personnel_assignments(assignment_id,personnel_id,assignment_role,personnel(id,first_name,last_name,shift))").eq("staffing_id",sr.data.staffing_id),
+   db.from("daily_app_assignments").select("assignment_id,station_id,apparatus_id").eq("staffing_id",sr.data.staffing_id),
    db.from("stations").select("station_id,station_name")
   ]);
-  if(rows.error)console.warn("Unable to load daily apparatus assignments",rows.error);
-  else{
-   const stationNames=new Map((st.data||[]).map(x=>[String(x.station_id),x.station_name]));
-   const appById=new Map(allApparatus.map(x=>[String(x.apparatus_id),x]));
-   staffedUnits=(rows.data||[]).map(row=>{
-    const ap=appById.get(String(row.apparatus_id));
-    if(!ap)return null;
-    const crew=(row.daily_personnel_assignments||[]).filter(x=>x.personnel_id).map(x=>({personnel_id:x.personnel_id,name:[x.personnel?.first_name,x.personnel?.last_name].filter(Boolean).join(" "),role:String(x.assignment_role||"firefighter").toLowerCase()}));
-    return {apparatus_id:ap.apparatus_id,unit_number:ap.unit_number,name:ap.unit_number,apparatus_type:ap.apparatus_type||"",station_id:row.station_id,station_name:stationNames.get(String(row.station_id))||"",assignment_id:row.assignment_id,additional:false,crew,officer:crew.find(x=>x.role==="officer")?.name||"",driver:crew.find(x=>x.role==="driver")?.name||"",dispatch:dispatchClock,enroute:"",onscene:"",service:"",cancelled:""};
-   }).filter(Boolean);
+  if(rows.error)throw new Error("Unable to load apparatus assigned to "+staffingDate+" "+shift+" Shift: "+rows.error.message);
+  const assignmentRows=rows.data||[];
+  const assignmentIds=assignmentRows.map(x=>x.assignment_id).filter(x=>x!==null&&x!==undefined);
+  let personnelRows=[];
+  if(assignmentIds.length){
+   const crewResult=await db.from("daily_personnel_assignments").select("apparatus_assignment_id,personnel_id,assignment_role,personnel(id,first_name,last_name,shift)").in("apparatus_assignment_id",assignmentIds);
+   if(crewResult.error)throw new Error("Unable to load personnel assigned to shift apparatus: "+crewResult.error.message);
+   personnelRows=crewResult.data||[];
   }
+  if(st.error)throw new Error("Unable to load apparatus station names: "+st.error.message);
+  const stationNames=new Map((st.data||[]).map(x=>[String(x.station_id),x.station_name]));
+  const appById=new Map(allApparatus.map(x=>[String(x.apparatus_id),x]));
+  staffedUnits=assignmentRows.map(row=>{
+   const ap=appById.get(String(row.apparatus_id));
+   if(!ap)return null;
+   const crew=personnelRows.filter(x=>String(x.apparatus_assignment_id)===String(row.assignment_id)&&x.personnel_id).map(x=>({personnel_id:x.personnel_id,name:[x.personnel?.first_name,x.personnel?.last_name].filter(Boolean).join(" "),role:String(x.assignment_role||"firefighter").toLowerCase()}));
+   return {apparatus_id:ap.apparatus_id,unit_number:ap.unit_number,name:ap.unit_number,apparatus_type:ap.apparatus_type||"",station_id:row.station_id,station_name:stationNames.get(String(row.station_id))||"",assignment_id:row.assignment_id,additional:false,crew,officer:crew.find(x=>x.role==="officer")?.name||"",driver:crew.find(x=>x.role==="driver")?.name||"",dispatch:dispatchClock,enroute:"",onscene:"",service:"",cancelled:""};
+  }).filter(Boolean);
  }
  window.jfdCurrentSandboxIncident=incident;
  const signedPerson=currentPersonnel?.();
