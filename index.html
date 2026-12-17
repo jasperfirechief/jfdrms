@@ -3380,12 +3380,26 @@ async function loadIncidents(){
     list.innerHTML='<div class="card p-5 text-sm text-slate-500">No incidents have been received yet.</div>';
     return;
   }
-  // Keep the main incident-card view focused on the most recent rolling 10 days.
-  // Older incidents remain in the database and are still available in historical Reports.
+  // Keep recent incidents on the cards, but never age out unfinished work.
+  // Finished incidents may leave the rolling 10-day card view; their report records
+  // remain stored and available in historical Reports.
+  // A Cancelled En Route record is a finished incident record, not an unfinished draft.
   const incidentCardCutoff=Date.now()-(10*24*60*60*1000);
   const recentIncidents=ir.data.filter(i=>{
     const dispatchMs=Date.parse(i.dispatch_time||"");
-    return Number.isFinite(dispatchMs)&&dispatchMs>=incidentCardCutoff;
+    const withinTenDays=Number.isFinite(dispatchMs)&&dispatchMs>=incidentCardCutoff;
+    const d=details.find(x=>Number(x.incident_id)===Number(i.incident_id)||x.cad===i.cad)||{};
+    const reports=Array.isArray(i.reports)?i.reports:[];
+    const finishedReportStatuses=["complete","completed","ready_for_neris","submitted_to_neris","neris_deleted"];
+    const nonCancellationReports=reports.filter(r=>r?.report_type!=="cancelled_en_route");
+    const hasUnfinishedReport=nonCancellationReports.some(r=>!finishedReportStatuses.includes(String(r?.status||"draft")));
+    const hasCancelledEnRoute=reports.some(r=>r?.report_type==="cancelled_en_route"&&String(r?.status||"complete")==="complete");
+    const incidentStatus=String(d.status||"").toLowerCase();
+    const hasSubmittedReport=nonCancellationReports.some(r=>["submitted_to_neris","neris_deleted"].includes(String(r?.status||"")));
+    const incidentMarkedFinished=["awaiting_neris","complete","completed","submitted"].includes(incidentStatus);
+    const isFinished=!hasUnfinishedReport&&(hasCancelledEnRoute||hasSubmittedReport||incidentMarkedFinished||
+      (nonCancellationReports.length>0&&nonCancellationReports.every(r=>finishedReportStatuses.includes(String(r?.status||"draft")))));
+    return withinTenDays||!isFinished;
   });
   if(!recentIncidents.length){
     list.innerHTML='<div class="card p-5 text-sm text-slate-500">No incidents in the last 10 days. Older incidents remain available in historical Reports.</div>';
