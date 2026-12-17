@@ -2431,10 +2431,21 @@ async function startIncidentReport(kind){
     reportId=crypto.randomUUID();
     const draft={report_id:reportId,report_type:kind==="fire"?"fire_neris_v2":"pcr_neris_v2",status:"draft",data:pendingAdditionalType?{rPrimaryIncidentType:pendingAdditionalType}: {},updated_at:new Date().toISOString(),created_by:me?.id||null};
     reportList=[draft,...reportList];
-    const saved=await db.from("incidents").update({reports:reportList,updated_at:new Date().toISOString()}).eq("cad",cad);
+    const saved=await db.from("incidents").update({reports:reportList,updated_at:new Date().toISOString()}).eq("cad",cad).eq("updated_at",i.updated_at).select("cad").maybeSingle();
     if(saved.error)return alert("Could not create the report draft: "+saved.error.message);
-    $("reportModal").dataset.reportId=reportId;
-    jfdBeginReportEditSession(cad,reportId,null,false);
+    if(!saved.data?.cad){
+      // Another user changed this incident after it was loaded. Re-read before
+      // creating anything so two users cannot append separate first reports.
+      const latest=await db.from("incidents").select("reports").eq("cad",cad).maybeSingle();
+      if(latest.error) return alert("Another user may have opened this incident. Refresh and reopen the existing report.");
+      reportList=Array.isArray(latest.data?.reports)?latest.data.reports:[];
+      const concurrentDraft=reportList.find(rep=>String(rep?.status||"draft")==="draft"&&String(rep?.report_id||"").trim());
+      if(concurrentDraft){reportId=String(concurrentDraft.report_id);$("reportModal").dataset.reportId=reportId;}
+      else return alert("Another user updated this incident. Refresh the incident and open its existing report; no second report was created.");
+    }else{
+      $("reportModal").dataset.reportId=reportId;
+      jfdBeginReportEditSession(cad,reportId,null,false);
+    }
   }
   const ur=await db.from("incident_units").select("*").eq("incident_id",id).order("incident_unit_id");if(ur.error)return alert(ur.error.message);
   const unitRows=ur.data||[];let firstReport=null;
