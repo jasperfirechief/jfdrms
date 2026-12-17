@@ -1940,6 +1940,10 @@ async function saveAndCloseReport(kind){
 }
 async function cancelReportEditing(){
  const session=window.jfdReportEditSession;
+ const warning=session?.existed
+  ? "Close without saving? Any changes made since the last saved version will be discarded. The previously saved report will be kept."
+  : "Close without saving? This new report and all information entered in it will be permanently discarded. This cannot be undone.";
+ if(!window.confirm(warning))return;
  if(window.jfdReportAutosaveTimer){clearTimeout(window.jfdReportAutosaveTimer);window.jfdReportAutosaveTimer=null;}
  if(window.jfdReportAutosavePromise){await window.jfdReportAutosavePromise;window.jfdReportAutosavePromise=null;}
  if(session?.reportId){
