@@ -513,12 +513,12 @@ window.addEventListener("message",function(ev){
  replace(vehicles,data.vehicles||[]);
  replace(patients,data.patients||[]);
  const actionDataForLoad=data.actionData||prior?.data?.sandboxRecord?.actionData||prior?.data?.actionData||{};
- if(Array.isArray(actionDataForLoad.actions_taken)&&actionDataForLoad.actions_taken.length){$("rActionTaken").checked=true;$("rNoActionTaken").checked=false;}
+ window.jfdSelectedActionValues=Array.isArray(actionDataForLoad.actions_taken)?actionDataForLoad.actions_taken.slice():[];
+ window.jfdSavedNoActionReason=actionDataForLoad.rNoActionReason||"";
+ if(window.jfdSelectedActionValues.length){$("rActionTaken").checked=true;$("rNoActionTaken").checked=false;}
  else if(actionDataForLoad.no_action_taken===true){$("rNoActionTaken").checked=true;$("rActionTaken").checked=false;}
  renderActions();
- if(actionDataForLoad.rNoActionReason){window.jfdSavedNoActionReason=actionDataForLoad.rNoActionReason;const reason=$("rNoActionReason");if(reason)reason.value=actionDataForLoad.rNoActionReason;}
- if(Array.isArray(actionDataForLoad.actions_taken)){window.jfdSelectedActionValues=actionDataForLoad.actions_taken.slice();const saved=new Set(window.jfdSelectedActionValues);document.querySelectorAll('#jfdActionControls input[name="rActionsTaken"]').forEach(x=>x.checked=saved.has(x.value));}
- replace(people,data.people||[]);
+replace(people,data.people||[]);
  const legacyOwner=detail.owner||{},legacyOccupant=detail.occupant||{};
  const ownerPerson=people.find(p=>personKind(p)==="owner"),occupantPerson=people.find(p=>personKind(p)==="occupant");
  const ownerHasData=Object.values(legacyOwner).some(v=>String(v||"").trim());
