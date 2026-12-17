@@ -1398,7 +1398,7 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   if(dr.error)throw new Error(dr.error.message);
   if(!dr.data)return {ok:false,errors:["Incident detail record not found."],warnings:[]};
   const fireTypes=Array.isArray(currentData?.incident_types)?currentData.incident_types:[currentData?.rPrimaryIncidentType||""];
-  const isFire=fireTypes.some(x=>/^FIRE\\|/.test(String(x||""))||String(x||"")==="FIRE");
+  const isFire=fireTypes.some(x=>/^FIRE\|/.test(String(x||""))||String(x||"")==="FIRE");
   if(isFire){
     const missing=[];
     if(!currentData.rFireLoc)missing.push("Fire Location is required for a fire incident.");
@@ -3736,7 +3736,7 @@ $("incidentForm")?.addEventListener("submit",saveIncidentEditor);
   window.jfdRemoveIncidentType=function(i){window.jfdIncidentTypes.splice(i,1);jfdRenderIncidentTypes();jfdUpdateNerisRequirements();};
   window.jfdUpdateConditionalReportSections=function(){
     const types=[$("rPrimaryIncidentType")?.value,...[...document.querySelectorAll("[id^='rIncidentType_']")].map(x=>x.value)].filter(Boolean);
-    const fire=types.some(x=>/^FIRE\\|/.test(String(x)));
+    const fire=types.some(x=>/^FIRE\|/.test(String(x)));
     const haz=types.some(x=>/^HAZSIT\\|/.test(String(x)));
     $("jfdFireDetailsSection")?.classList.toggle("hiddenx",!fire);
     $("jfdHazardSection")?.classList.toggle("hiddenx",!haz);
