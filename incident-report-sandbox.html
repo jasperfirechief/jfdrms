@@ -238,26 +238,40 @@ function getNerisActionChoices(){
  try{if(parent!==window&&Array.isArray(parent.NERIS_ACTION_TACTICS)&&parent.NERIS_ACTION_TACTICS.length)return parent.NERIS_ACTION_TACTICS;}catch{}
  return Array.isArray(NERIS_ACTION_TACTICS)?NERIS_ACTION_TACTICS:[];
 }
+function actionCategoryOptions(selected){
+ const choices=getNerisActionChoices(),cats=[...new Set(choices.map(x=>String(x.value||'').split('||')[0]).filter(Boolean))];
+ return '<option value="">Select action category...</option>'+cats.map(c=>'<option value="'+esc(c)+'" '+(c===selected?'selected':'')+'>'+esc(c.replaceAll('_',' '))+'</option>').join('');
+}
+function actionChoiceOptions(category,selected){
+ const choices=getNerisActionChoices().filter(x=>String(x.value||'').split('||')[0]===category);
+ return '<option value="">Select action...</option>'+choices.map(x=>'<option value="'+esc(x.value)+'" '+(x.value===selected?'selected':'')+'>'+esc(x.label)+'</option>').join('');
+}
 function renderActions(){
  const box=$('jfdActionControls');if(!box)return;
- const selected=new Set([...(window.jfdSelectedActionValues||[]),...([...box.querySelectorAll('input[name="rActionsTaken"]:checked')].map(x=>x.value))]);
- const actionTaken=$('rActionTaken')?.checked===true;
- const noAction=$('rNoActionTaken')?.checked===true;
- const choices=getNerisActionChoices();
+ const actionTaken=$('rActionTaken')?.checked===true,noAction=$('rNoActionTaken')?.checked===true;
  if(actionTaken){
-  const groups=new Map();
-  choices.forEach(item=>{const key=String(item.value||'').split('||')[0]||'Other';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item);});
-  box.innerHTML='<div class="action-groups">'+[...groups.entries()].map(([key,items])=>'<details class="action-group"><summary>'+esc(key.replaceAll('_',' '))+' <span class="status">'+items.length+' choices</span></summary><div class="choice action-choice">'+items.map(item=>'<label><input type="checkbox" name="rActionsTaken" value="'+esc(item.value)+'" '+(selected.has(item.value)?'checked':'')+'> '+esc(item.label)+'</label>').join('')+'</div></details>').join('')+'</div>';
+  const selected=Array.isArray(window.jfdSelectedActionValues)?window.jfdSelectedActionValues:[];
+  const rows=selected.length?selected:[''];
+  box.innerHTML=rows.map((value,i)=>{const category=String(value).split('||')[0]||'';return '<div class="repeat" data-action-row="'+i+'"><div class="fields"><div class="field half"><label>Action Category</label><select data-action-category>'+actionCategoryOptions(category)+'</select></div><div class="field half"><label>Action / Sub-action</label><select data-action-value '+(!category?'disabled':'')+'>'+actionChoiceOptions(category,value)+'</select></div></div><button type="button" data-remove-action>Remove Action</button></div>';}).join('')+'<button type="button" id="addNerisAction">+ Add Another Action</button>';
  }else if(noAction){
-  const saved=$('rNoActionReason')?.value||'';
-  box.innerHTML='<label class="field full">No Action Reason<select id="rNoActionReason"><option value="">Select reason...</option><option value="CANCELLED">Cancelled</option><option value="STAGED_STANDBY">Staged / Standby</option><option value="NO_INCIDENT_FOUND">No Incident Found</option></select></label>';
+  const saved=$('rNoActionReason')?.value||window.jfdSavedNoActionReason||'';
+  box.innerHTML='<div class="field full"><label>No Action Reason<select id="rNoActionReason"><option value="">Select reason...</option><option value="CANCELLED">Cancelled</option><option value="STAGED_STANDBY">Staged / Standby</option><option value="NO_INCIDENT_FOUND">No Incident Found</option></select></label></div>';
   $('rNoActionReason').value=saved;
-  $('rNoActionReason').addEventListener('change',update);
+  $('rNoActionReason').addEventListener('change',()=>{window.jfdSavedNoActionReason=$('rNoActionReason').value;update()});
  }else box.innerHTML='';
- box.querySelectorAll('input[name="rActionsTaken"]').forEach(el=>el.addEventListener('change',()=>{window.jfdSelectedActionValues=[...box.querySelectorAll('input[name="rActionsTaken"]:checked')].map(x=>x.value);update()}));
+ box.querySelectorAll('[data-action-category]').forEach(sel=>sel.addEventListener('change',()=>{
+  const row=sel.closest('[data-action-row]'),value=row?.querySelector('[data-action-value]');
+  if(!value)return;value.innerHTML=actionChoiceOptions(sel.value,'');value.disabled=!sel.value;syncSelectedActions();update();
+ }));
+ box.querySelectorAll('[data-action-value]').forEach(sel=>sel.addEventListener('change',()=>{syncSelectedActions();update()}));
+ box.querySelectorAll('[data-remove-action]').forEach(btn=>btn.addEventListener('click',()=>{btn.closest('[data-action-row]')?.remove();syncSelectedActions();if(!box.querySelector('[data-action-row]')){window.jfdSelectedActionValues=[];renderActions()}update()}));
+ $('addNerisAction')?.addEventListener('click',()=>{const row=document.createElement('div');row.className='repeat';row.dataset.actionRow=String(box.querySelectorAll('[data-action-row]').length);row.innerHTML='<div class="fields"><div class="field half"><label>Action Category</label><select data-action-category>'+actionCategoryOptions('')+'</select></div><div class="field half"><label>Action / Sub-action</label><select data-action-value disabled>'+actionChoiceOptions('','')+'</select></div></div><button type="button" data-remove-action>Remove Action</button>';box.insertBefore(row,$('addNerisAction'));row.querySelector('[data-action-category]').addEventListener('change',()=>{const category=row.querySelector('[data-action-category]').value,value=row.querySelector('[data-action-value]');value.innerHTML=actionChoiceOptions(category,'');value.disabled=!category;syncSelectedActions();update()});row.querySelector('[data-action-value]').addEventListener('change',()=>{syncSelectedActions();update()});row.querySelector('[data-remove-action]').addEventListener('click',()=>{row.remove();syncSelectedActions();if(!box.querySelector('[data-action-row]')){window.jfdSelectedActionValues=[];renderActions()}update()});});
+}
+function syncSelectedActions(){
+ window.jfdSelectedActionValues=[...document.querySelectorAll('#jfdActionControls [data-action-value]')].map(x=>x.value).filter(Boolean);
 }
 function jfdCollectNerisActions(){
- const actions=$('rActionTaken')?.checked===true?[...new Set([...(window.jfdSelectedActionValues||[]),...([...document.querySelectorAll('#jfdActionControls input[name="rActionsTaken"]:checked')].map(x=>x.value))])]:[];
+ const actions=$('rActionTaken')?.checked===true?[...new Set([...(window.jfdSelectedActionValues||[]),...([...document.querySelectorAll('#jfdActionControls [data-action-value]')].map(x=>x.value).filter(Boolean))])]:[];
  const reason=$('rNoActionReason')?.value||'';
  return {action_taken:$('rActionTaken')?.checked===true,no_action_taken:$('rNoActionTaken')?.checked===true,actions_taken:actions,rNoActionReason:reason,legacy_actions_unmapped:[],action_selection_incomplete:[]};
 }
@@ -502,7 +516,7 @@ window.addEventListener("message",function(ev){
  if(Array.isArray(actionDataForLoad.actions_taken)&&actionDataForLoad.actions_taken.length){$("rActionTaken").checked=true;$("rNoActionTaken").checked=false;}
  else if(actionDataForLoad.no_action_taken===true){$("rNoActionTaken").checked=true;$("rActionTaken").checked=false;}
  renderActions();
- if(actionDataForLoad.rNoActionReason){const reason=$("rNoActionReason");if(reason)reason.value=actionDataForLoad.rNoActionReason;}
+ if(actionDataForLoad.rNoActionReason){window.jfdSavedNoActionReason=actionDataForLoad.rNoActionReason;const reason=$("rNoActionReason");if(reason)reason.value=actionDataForLoad.rNoActionReason;}
  if(Array.isArray(actionDataForLoad.actions_taken)){window.jfdSelectedActionValues=actionDataForLoad.actions_taken.slice();const saved=new Set(window.jfdSelectedActionValues);document.querySelectorAll('#jfdActionControls input[name="rActionsTaken"]').forEach(x=>x.checked=saved.has(x.value));}
  replace(people,data.people||[]);
  const legacyOwner=detail.owner||{},legacyOccupant=detail.occupant||{};
