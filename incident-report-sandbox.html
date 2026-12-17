@@ -229,7 +229,7 @@ async function savePatient(options={}){
     patients.splice(0,patients.length,...priorPatients);people.splice(0,people.length,...priorPeople);
     if(status)status.textContent='Patient save failed';
     console.error('Patient save failed',e);
-    if(!options.silent)alert('Unable to save this patient: '+(e?.message||String(e)||'Unknown error'));
+    if(!options.silent)alert('Unable to save this patient: '+(e?.message||String(e)||'Unknown error'));else throw e;
   }
 }
 let jfdPatientAutosaveTimer=null,jfdReportAutosaveTimer=null,jfdAutosaveBusy=false;
