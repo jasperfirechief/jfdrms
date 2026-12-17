@@ -1397,37 +1397,10 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   const dr=await db.from("incident_details").select("incident_id").eq("incident_id",incidentId).maybeSingle();
   if(dr.error)throw new Error(dr.error.message);
   if(!dr.data)return {ok:false,errors:["Incident detail record not found."],warnings:[]};
-  // Reports may contain a nested legacy editor snapshot. Prefer the explicit
-  // NERIS primary/secondary incident types and never infer "fire" from the
-  // report form kind (all non-PCR incident reports use the same form).
-  const validationData=currentData?.data&&typeof currentData.data==="object"
-    ?{...currentData.data,...currentData}
-    :(currentData||{});
-  const fireTypes=[
-    ...(Array.isArray(validationData.incident_types)?validationData.incident_types:[]),
-    validationData.rPrimaryIncidentType,
-    ...(Array.isArray(validationData.rSecondaryIncidentTypes)?validationData.rSecondaryIncidentTypes:[])
-  ].filter(Boolean).map(x=>String(x).trim().toUpperCase());
-  const hasMedicalType=fireTypes.some(x=>x==="MEDICAL"||x.startsWith("MEDICAL|")||x.startsWith("MEDICAL||"));
-  const isFire=!hasMedicalType&&fireTypes.some(x=>x==="FIRE"||x.startsWith("FIRE|")||x.startsWith("FIRE||"));
-  if(isFire){
-    const missing=[];
-    if(!currentData.rFireLoc)missing.push("Fire Location is required for a fire incident.");
-    if(!currentData.rWater)missing.push("Water Supply is required for a fire incident.");
-    if(!currentData.rInvestigation)missing.push("Investigation Required must be answered.");
-    if(currentData.rInvestigation==="Yes"&&!String(currentData.rInvestigationType||"").trim())missing.push("Select an Investigation Type when Investigation Required is Yes.");
-    if(currentData.rFireLoc==="Outside"){
-      if(!String(currentData.rCauseOutside||currentData.rCause||"").trim())missing.push("Outside Fire Cause is required when Fire Location is Outside.");
-    }else if(currentData.rFireLoc){
-      if(!String(currentData.rCondition||"").trim())missing.push("Condition on Arrival is required for an interior/structural fire.");
-      if(!String(currentData.rDamageType||"").trim())missing.push("Damage Type is required for an interior/structural fire.");
-      if(!String(currentData.rRoom||"").trim())missing.push("Room/Area Type is required for an interior/structural fire.");
-      if(!String(currentData.rCause||"").trim())missing.push("Fire Cause is required for an interior/structural fire.");
-      const floor=String(currentData.rFloor??"").trim();
-      if(floor===""||!Number.isFinite(Number(floor)))missing.push("Floor of Origin must be a valid number for an interior/structural fire.");
-    }
-    if(missing.length)return {ok:false,errors:missing,warnings:[]};
-  }
+  // NERIS is the source of truth for required fields. Do not apply a
+  // generic fire checklist (or a form-kind checklist) to every report.
+  // The API validates the built payload against the selected incident type
+  // and applicable NERIS modules; this same gate is used by Finish and Review.
   const nerisValidation=await validateNerisPayloadWithApi(currentData);
   if(!nerisValidation.ok)return {ok:false,errors:nerisValidation.errors||["NERIS validation rejected the report."],warnings:[],details:nerisValidation.details||null};
   return {ok:true,errors:[],warnings:[],details:nerisValidation.details||null};
