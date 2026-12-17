@@ -4241,7 +4241,7 @@ window.jfdLoadSandboxReport=async function(){
   db.from("apparatus").select("apparatus_id,unit_number,apparatus_type,active").eq("active",true).order("unit_number"),
   (jfdCanViewTestAccounts()?db.from("personnel").select("id,first_name,last_name,shift,active").eq("active",true).order("last_name").order("first_name"):db.from("personnel").select("id,first_name,last_name,shift,active").eq("active",true).not("email","in",'("ff@test.com","officer@test.com")').order("last_name").order("first_name"))
  ]);
- if(ar.error)console.warn("Unable to load department apparatus for report",ar.error);else allApparatus=ar.data||[];
+ if(ar.error)throw new Error("Unable to load department apparatus for report: "+ar.error.message);else allApparatus=ar.data||[];if(!allApparatus.length)throw new Error("No active department apparatus were returned for this report. The apparatus selector was not loaded; reload the report or contact an RMS administrator.");
  if(pr.error)console.warn("Unable to load department personnel for report",pr.error);else personnel=pr.data||[];
  const sr=await db.from("daily_staffing").select("staffing_id").eq("staffing_date",staffingDate).eq("shift",shift).maybeSingle();
  if(sr.error)console.warn("Unable to load dispatch-shift staffing for incident",sr.error);
