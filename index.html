@@ -2315,6 +2315,12 @@ async function newReport(){
     m.dataset.cad=number;m.dataset.reportId=number;m.dataset.standalone="1";
     const opened=window.jfdOpenGeneralReport({cad:number,type:"",location:"",dispatch_time:"",latitude:"",longitude:""},{rCad:number},[]);
     m.dataset.cad=number;m.dataset.reportId=number;m.dataset.standalone="1";
+    await Promise.resolve(opened);
+    const frame=document.getElementById("jfdPermanentSandboxFrame");
+    const populateNumber=()=>{try{const field=frame?.contentDocument?.getElementById("cad");if(field){field.value=number;field.readOnly=true;field.dispatchEvent(new Event("input",{bubbles:true}));field.dispatchEvent(new Event("change",{bubbles:true}));return true;}}catch(e){console.warn("Standalone incident number field sync deferred",e);}return false;};
+    if(typeof window.jfdLoadSandboxReport==="function")await window.jfdLoadSandboxReport();
+    if(!populateNumber()&&frame)frame.addEventListener("load",()=>{if(typeof window.jfdLoadSandboxReport==="function")window.jfdLoadSandboxReport().then(populateNumber).catch(e=>console.error("Standalone report initialization failed",e));else populateNumber();},{once:true});
+    setTimeout(populateNumber,50);
     return opened;
   }catch(e){console.error("Standalone report initialization failed",e);alert("Unable to open a new report: "+(e?.message||String(e)));}
 }
