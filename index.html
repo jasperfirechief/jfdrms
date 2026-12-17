@@ -1397,6 +1397,26 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   const dr=await db.from("incident_details").select("incident_id").eq("incident_id",incidentId).maybeSingle();
   if(dr.error)throw new Error(dr.error.message);
   if(!dr.data)return {ok:false,errors:["Incident detail record not found."],warnings:[]};
+  const fireTypes=Array.isArray(currentData?.incident_types)?currentData.incident_types:[currentData?.rPrimaryIncidentType||""];
+  const isFire=fireTypes.some(x=>/^FIRE\\|/.test(String(x||""))||String(x||"")==="FIRE");
+  if(isFire){
+    const missing=[];
+    if(!currentData.rFireLoc)missing.push("Fire Location is required for a fire incident.");
+    if(!currentData.rWater)missing.push("Water Supply is required for a fire incident.");
+    if(!currentData.rInvestigation)missing.push("Investigation Required must be answered.");
+    if(currentData.rInvestigation==="Yes"&&!String(currentData.rInvestigationType||"").trim())missing.push("Select an Investigation Type when Investigation Required is Yes.");
+    if(currentData.rFireLoc==="Outside"){
+      if(!String(currentData.rCauseOutside||currentData.rCause||"").trim())missing.push("Outside Fire Cause is required when Fire Location is Outside.");
+    }else if(currentData.rFireLoc){
+      if(!String(currentData.rCondition||"").trim())missing.push("Condition on Arrival is required for an interior/structural fire.");
+      if(!String(currentData.rDamageType||"").trim())missing.push("Damage Type is required for an interior/structural fire.");
+      if(!String(currentData.rRoom||"").trim())missing.push("Room/Area Type is required for an interior/structural fire.");
+      if(!String(currentData.rCause||"").trim())missing.push("Fire Cause is required for an interior/structural fire.");
+      const floor=String(currentData.rFloor??"").trim();
+      if(floor===""||!Number.isFinite(Number(floor)))missing.push("Floor of Origin must be a valid number for an interior/structural fire.");
+    }
+    if(missing.length)return {ok:false,errors:missing,warnings:[]};
+  }
   const nerisValidation=await validateNerisPayloadWithApi(currentData);
   if(!nerisValidation.ok)return {ok:false,errors:nerisValidation.errors||["NERIS validation rejected the report."],warnings:[],details:nerisValidation.details||null};
   return {ok:true,errors:[],warnings:[],details:nerisValidation.details||null};
