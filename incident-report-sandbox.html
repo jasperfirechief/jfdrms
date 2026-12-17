@@ -181,7 +181,7 @@ function toggleRefusalWitness(){const f=$('patientForm'),show=!!f.elements.named
 function initWitnessSignature(){const canvas=$('witnessSignature');if(!canvas||canvas.dataset.bound==='1')return;canvas.dataset.bound='1';const ctx=canvas.getContext('2d');ctx.lineWidth=2;ctx.lineCap='round';let drawing=false;const point=e=>{const r=canvas.getBoundingClientRect(),p=e.touches?.[0]||e;return{x:(p.clientX-r.left)*(canvas.width/r.width),y:(p.clientY-r.top)*(canvas.height/r.height)}};const down=e=>{drawing=true;const p=point(e);ctx.beginPath();ctx.moveTo(p.x,p.y);e.preventDefault()};const move=e=>{if(!drawing)return;const p=point(e);ctx.lineTo(p.x,p.y);ctx.stroke();e.preventDefault()};const up=()=>{drawing=false};canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up)}
 function clearWitnessSignature(){const c=$('witnessSignature');if(c)c.getContext('2d').clearRect(0,0,c.width,c.height)}
 function togglePatientOther(){const f=$('patientForm');$('complaintOther').style.display=f.complaint.value==='Other'?'block':'none';$('injuryOther').style.display=f.injury.value==='Other'?'block':'none'}
-async function savePatient(){
+async function savePatient(options={}){
   const priorPatients=patients.slice(),priorPeople=people.slice(),form=$('patientForm');
   const status=$('saveStatus');
   const field=name=>form?.elements?.namedItem(name);
@@ -202,7 +202,7 @@ async function savePatient(){
     }
     let witnessSignature=existingPatient?.witnessSignature||'';if(witnessSig?.getContext){const pixels=witnessSig.getContext('2d')?.getImageData(0,0,witnessSig.width,witnessSig.height)?.data;if(pixels&&pixels.some(x=>x!==0))witnessSignature=witnessSig.toDataURL('image/png');}
     const patientRecord={
-      id:existingPatient?.id||'p'+Date.now(),name:value('name').trim(),sex:value('sex'),age:value('age'),dob:value('dob'),care:selectedCare.value,medicalHistory:value('medicalHistory'),medications:value('medications'),medicalAllergies:value('medicalAllergies'),disposition:value('disposition'),transportAgency:value('transportAgency'),destination:value('destination'),refusalRequired:checked('refusalRequired'),signatureRefused:checked('signatureRefused'),witnessName:value('witnessName'),witnessSignature,
+      id:existingPatient?.id||'p'+Date.now(),name:value('name').trim(),sex:value('sex'),age:value('age'),dob:value('dob'),care:selectedCare?.value||'',medicalHistory:value('medicalHistory'),medications:value('medications'),medicalAllergies:value('medicalAllergies'),disposition:value('disposition'),transportAgency:value('transportAgency'),destination:value('destination'),refusalRequired:checked('refusalRequired'),signatureRefused:checked('signatureRefused'),witnessName:value('witnessName'),witnessSignature,
       narrative:value('narrative'),complaint:value('complaint'),complaintOther:value('complaintOtherText'),injury:value('injury'),injuryOther:value('injuryOtherText'),
       bp:value('bp'),pulse:value('pulse'),resp:value('resp'),spo2:value('spo2'),
       vitals:[...form.querySelectorAll('[data-vitals-entry]')].map(row=>({time:row.querySelector('[data-vital="time"]')?.value||'',bp:row.querySelector('[data-vital="bp"]')?.value||'',pulse:row.querySelector('[data-vital="pulse"]')?.value||'',resp:row.querySelector('[data-vital="resp"]')?.value||'',spo2:row.querySelector('[data-vital="spo2"]')?.value||''})).filter(v=>v.time||v.bp||v.pulse||v.resp||v.spo2),
@@ -210,7 +210,7 @@ async function savePatient(){
       guardian:value('guardian'),guardianRelationship:value('guardianRelationship'),guardianPhone:value('guardianPhone'),guardianAddress:value('guardianAddress'),
       signature
     };
-    if(editingPatientIndex>=0)patients[editingPatientIndex]=patientRecord;else patients.push(patientRecord);
+    if(editingPatientIndex>=0)patients[editingPatientIndex]=patientRecord;else{patients.push(patientRecord);editingPatientIndex=patients.length-1;}
     if(patientRecord.isMinor&&patientRecord.guardian.trim()){
       people.push({name:patientRecord.guardian,role:'Parent / Legal Guardian',phone:patientRecord.guardianPhone,address:patientRecord.guardianAddress});
       renderPeople();
@@ -224,15 +224,48 @@ async function savePatient(){
       localStorage.setItem('jfd_final_incident_sandbox',JSON.stringify(record()));
       if(status)status.textContent='Patient saved · '+new Date().toLocaleTimeString();
     }
-    closePatient();renderCasualties();update();
+    if(!options.keepOpen)closePatient();renderCasualties();update();
   }catch(e){
     patients.splice(0,patients.length,...priorPatients);people.splice(0,people.length,...priorPeople);
     if(status)status.textContent='Patient save failed';
     console.error('Patient save failed',e);
-    alert('Unable to save this patient: '+(e?.message||String(e)||'Unknown error'));
+    if(!options.silent)alert('Unable to save this patient: '+(e?.message||String(e)||'Unknown error'));
   }
 }
-$('patientForm').addEventListener('input',togglePatientOther);$('patientForm').addEventListener('change',togglePatientOther);
+let jfdPatientAutosaveTimer=null,jfdReportAutosaveTimer=null,jfdAutosaveBusy=false;
+function schedulePatientAutosave(){
+ clearTimeout(jfdPatientAutosaveTimer);
+ if(!$('patientModal')?.classList.contains('show'))return;
+ $('saveStatus').textContent='Changes pending…';
+ jfdPatientAutosaveTimer=setTimeout(async()=>{
+  if(jfdAutosaveBusy)return schedulePatientAutosave();
+  jfdAutosaveBusy=true;
+  try{await savePatient({keepOpen:true,silent:true});$('saveStatus').textContent='Patient changes saved · '+new Date().toLocaleTimeString();}
+  catch(e){$('saveStatus').textContent='Patient autosave failed — keep this report open and retry.';console.error('Patient autosave failed',e);}
+  finally{jfdAutosaveBusy=false;}
+ },900);
+}
+$('patientForm').addEventListener('input',()=>{togglePatientOther();schedulePatientAutosave();});
+$('patientForm').addEventListener('change',()=>{togglePatientOther();schedulePatientAutosave();});
+document.querySelectorAll('#refusalSignature,#witnessSignature').forEach(canvas=>{
+ if(canvas.dataset.autosaveBound==='1')return;canvas.dataset.autosaveBound='1';
+ ['pointerup','pointercancel','touchend'].forEach(type=>canvas.addEventListener(type,schedulePatientAutosave));
+});
+function scheduleReportAutosave(){
+ if(new URLSearchParams(location.search).get('embedded')!=='1'||parent===window)return;
+ clearTimeout(jfdReportAutosaveTimer);
+ if($('patientModal')?.classList.contains('show'))return;
+ $('saveStatus').textContent='Changes pending…';
+ jfdReportAutosaveTimer=setTimeout(async()=>{
+  if(jfdAutosaveBusy){scheduleReportAutosave();return;}
+  jfdAutosaveBusy=true;
+  try{await parent.jfdSaveSandboxDraft(record());$('saveStatus').textContent='Report autosaved · '+new Date().toLocaleTimeString();}
+  catch(e){$('saveStatus').textContent='Autosave failed — keep this report open and retry.';console.error('Report autosave failed',e);}
+  finally{jfdAutosaveBusy=false;}
+ },1100);
+}
+document.addEventListener('input',e=>{if(!e.target.closest('#patientModal'))scheduleReportAutosave();});
+document.addEventListener('change',e=>{if(!e.target.closest('#patientModal'))scheduleReportAutosave();});
 
 function getNerisActionChoices(){
  try{if(parent!==window&&Array.isArray(parent.NERIS_ACTION_TACTICS)&&parent.NERIS_ACTION_TACTICS.length)return parent.NERIS_ACTION_TACTICS;}catch{}
