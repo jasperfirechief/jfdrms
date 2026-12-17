@@ -240,7 +240,7 @@ function getNerisActionChoices(){
 }
 function renderActions(){
  const box=$('jfdActionControls');if(!box)return;
- const selected=new Set([...box.querySelectorAll('input[name="rActionsTaken"]:checked')].map(x=>x.value));
+ const selected=new Set([...(window.jfdSelectedActionValues||[]),...([...box.querySelectorAll('input[name="rActionsTaken"]:checked')].map(x=>x.value))]);
  const actionTaken=$('rActionTaken')?.checked===true;
  const noAction=$('rNoActionTaken')?.checked===true;
  const choices=getNerisActionChoices();
@@ -254,10 +254,10 @@ function renderActions(){
   $('rNoActionReason').value=saved;
   $('rNoActionReason').addEventListener('change',update);
  }else box.innerHTML='';
- box.querySelectorAll('input[name="rActionsTaken"]').forEach(el=>el.addEventListener('change',update));
+ box.querySelectorAll('input[name="rActionsTaken"]').forEach(el=>el.addEventListener('change',()=>{window.jfdSelectedActionValues=[...box.querySelectorAll('input[name="rActionsTaken"]:checked')].map(x=>x.value);update()}));
 }
 function jfdCollectNerisActions(){
- const actions=[...document.querySelectorAll('#jfdActionControls input[name="rActionsTaken"]:checked')].map(x=>x.value);
+ const actions=$('rActionTaken')?.checked===true?[...new Set([...(window.jfdSelectedActionValues||[]),...([...document.querySelectorAll('#jfdActionControls input[name="rActionsTaken"]:checked')].map(x=>x.value))])]:[];
  const reason=$('rNoActionReason')?.value||'';
  return {action_taken:$('rActionTaken')?.checked===true,no_action_taken:$('rNoActionTaken')?.checked===true,actions_taken:actions,rNoActionReason:reason,legacy_actions_unmapped:[],action_selection_incomplete:[]};
 }
@@ -503,7 +503,7 @@ window.addEventListener("message",function(ev){
  else if(actionDataForLoad.no_action_taken===true){$("rNoActionTaken").checked=true;$("rActionTaken").checked=false;}
  renderActions();
  if(actionDataForLoad.rNoActionReason){const reason=$("rNoActionReason");if(reason)reason.value=actionDataForLoad.rNoActionReason;}
- if(Array.isArray(actionDataForLoad.actions_taken)){const saved=new Set(actionDataForLoad.actions_taken);document.querySelectorAll('#jfdActionControls input[name="rActionsTaken"]').forEach(x=>x.checked=saved.has(x.value));}
+ if(Array.isArray(actionDataForLoad.actions_taken)){window.jfdSelectedActionValues=actionDataForLoad.actions_taken.slice();const saved=new Set(window.jfdSelectedActionValues);document.querySelectorAll('#jfdActionControls input[name="rActionsTaken"]').forEach(x=>x.checked=saved.has(x.value));}
  replace(people,data.people||[]);
  const legacyOwner=detail.owner||{},legacyOccupant=detail.occupant||{};
  const ownerPerson=people.find(p=>personKind(p)==="owner"),occupantPerson=people.find(p=>personKind(p)==="occupant");
