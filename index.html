@@ -4543,7 +4543,7 @@ window.jfdRefreshCancelledEnRouteRoster=async function(){
  if(incidentResult.error)throw new Error(incidentResult.error.message);
  if(!incidentResult.data?.dispatch_time)throw new Error("The incident dispatch date and time are missing; the exact shift roster cannot be determined.");
  const parts=jfdSplitCentralDateTime(incidentResult.data.dispatch_time);
- if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(parts.date||"")||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(parts.time||""))throw new Error("The incident dispatch date and time are invalid; the exact shift roster cannot be determined.");
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(parts.date||"")||!/^([01]\d|2[0-3]):[0-5]\d$/.test(parts.time||""))throw new Error("The incident dispatch date and time are invalid; the exact shift roster cannot be determined.");
  let staffingDate=parts.date;
  if(parts.time<"07:00"){const prior=new Date(staffingDate+"T12:00:00Z");prior.setUTCDate(prior.getUTCDate()-1);staffingDate=prior.toISOString().slice(0,10);}
  const shift=staffShiftForDate(staffingDate);
