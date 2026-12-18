@@ -1360,7 +1360,7 @@ window.adminSubmitCancelledEnRoute=async function(btn){
     const callType=String(c.callType||incident.data.type||"Incident").trim();
     const reason=String(c.reason||"Cancelled en route").trim();
     const data={
-      rCad:cad,rDispatchIncidentNumber:cad,rDate:date,rDispatch:dispatchAt,
+      rCad:cad,rDispatchIncidentNumber:cad,rDate:date,rDispatch:dispatchAt,rIncidentClear:cancelledAt,
       rLocation:String(c.location||incident.data.location||"").trim(),
       rPrimaryIncidentType:mapped,incident_types:[mapped],
       rNarrative:"Dispatch for "+callType+". Cancelled en route. "+reason,
@@ -3053,6 +3053,8 @@ function buildNerisPayload(data){
     }
   };
   if(point){payload.base.point=point;payload.dispatch.point=point;}
+  const incidentClear=nerisIso(data.rIncidentClear,null);
+  if(incidentClear)payload.dispatch.time_incident_clear=incidentClear;
   if(String(data.rNarrative||"").trim())payload.base.outcome_narrative=String(data.rNarrative).trim();
 
   const structureIncident=incidentTypes.some(x=>/STRUCTURE_FIRE|STRUCTURAL_INVOLVEMENT|ROOM_AND_CONTENTS_FIRE|CONFINED_COOKING_APPLIANCE_FIRE|CHIMNEY_FIRE/.test(String(x)));
