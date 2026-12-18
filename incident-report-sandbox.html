@@ -462,26 +462,28 @@ function validate(){
 }
 async function refreshCancelledEnRouteRoster(dispatchOverride,preserveSelection=true){
  const previous=preserveSelection?new Set([...document.querySelectorAll("#cancelledEnRouteApparatus [data-cancel-unit]:checked")].map(el=>String(el.dataset.cancelUnit))):new Set();
- $("cancelledEnRouteApparatus").innerHTML='<span class="hint">Refreshing the exact incident-date and shift roster…</span>';
+ const priorCatalog=preserveSelection?[...staffedApparatusCatalog]:[];
+ let fresh=null;
  try{
   if(new URLSearchParams(location.search).get("embedded")==="1"&&parent!==window){
-   staffedApparatusCatalog.splice(0,staffedApparatusCatalog.length);
    if(typeof parent.jfdRefreshCancelledEnRouteRoster!=="function")throw new Error("The RMS roster refresh service is unavailable.");
-   const fresh=await parent.jfdRefreshCancelledEnRouteRoster({dispatchTime:String(dispatchOverride||$("cancelledCallTime")?.value||"").trim(),incidentDate:String($("date")?.value||"").trim()});
+   fresh=await parent.jfdRefreshCancelledEnRouteRoster({dispatchTime:String(dispatchOverride||$("cancelledCallTime")?.value||"").trim(),incidentDate:String($("date")?.value||"").trim()});
    if(!fresh||!Array.isArray(fresh.staffedUnits))throw new Error("The RMS did not return the exact shift roster.");
-   staffedApparatusCatalog.splice(0,staffedApparatusCatalog.length,...fresh.staffedUnits);
+   if(fresh.staffedUnits.length||!priorCatalog.length)staffedApparatusCatalog.splice(0,staffedApparatusCatalog.length,...fresh.staffedUnits);
    staffingRosterWarning=String(fresh.rosterWarning||"");
+   if(!fresh.staffedUnits.length&&priorCatalog.length)staffingRosterWarning="The edited time returned no apparatus for its exact shift. The previously loaded apparatus list is retained; verify the dispatch time before saving.";
   }
  }catch(error){
-  staffedApparatusCatalog.splice(0,staffedApparatusCatalog.length);
+  if(!priorCatalog.length)staffedApparatusCatalog.splice(0,staffedApparatusCatalog.length);
   console.error("Cancelled En Route roster refresh failed:",error);
-  staffingRosterWarning="The exact incident-date and shift roster could not be refreshed: "+(error?.message||String(error));
+  staffingRosterWarning="The exact incident-date and shift roster could not be refreshed: "+(error?.message||String(error))+(priorCatalog.length?" The previously loaded apparatus list is retained.":"");
  }
  const assigned=Array.isArray(staffedApparatusCatalog)?staffedApparatusCatalog:[];
  $("cancelledEnRouteApparatus").innerHTML=assigned.length?assigned.map((a,i)=>{
   const id=String(a.apparatus_id??a.unit_number??a.name??i),crew=(Array.isArray(a.crew)?a.crew:[]).map(x=>x.name).filter(Boolean).join(", ");
   return '<label style="display:flex;align-items:flex-start;gap:8px;margin:8px 10px 8px 0"><input type="checkbox" data-cancel-unit="'+esc(id)+'" style="width:auto;margin-top:3px" '+(previous.has(id)?"checked":"")+' ><span><b>'+esc(a.unit_number||a.name||a.unit||"Apparatus")+'</b>'+(a.station_name?' · '+esc(a.station_name):"")+'<small style="display:block;color:#64748b">'+esc(crew||"Crew not recorded on roster")+'</small></span></label>';
  }).join(""):'<span class="hint">'+esc(staffingRosterWarning||"No apparatus are assigned on the exact incident-date and shift roster.")+'</span>';
+ return fresh;
 }
 async function openCancelledEnRoute(){
  const modal=$("cancelledEnRouteModal"),call=$("dispatch")?.value||"";
@@ -489,7 +491,7 @@ async function openCancelledEnRoute(){
  $("cancelledCallTime").value=call;
  const dispatchInput=$("cancelledCallTime");
  if(dispatchInput&&!dispatchInput.dataset.rosterRefreshBound){
-  dispatchInput.addEventListener("change",()=>refreshCancelledEnRouteRoster(dispatchInput.value,false));
+  dispatchInput.addEventListener("change",()=>refreshCancelledEnRouteRoster(dispatchInput.value,true));
   dispatchInput.dataset.rosterRefreshBound="1";
  }
  const primary=$("cancelledPrimaryIncidentType"),current=$("type");
@@ -503,7 +505,8 @@ async function openCancelledEnRoute(){
  $("cancelledEnRouteTime").value=hh+":"+mm;
  $("cancelledEnRouteReason").value="";
  modal.classList.add("show");
- await refreshCancelledEnRouteRoster(call,true);
+ const roster=await refreshCancelledEnRouteRoster(call,false);
+ if(!String(dispatchInput?.value||"").trim()&&/^([01]\d|2[0-3]):[0-5]\d$/.test(String(roster?.dispatchTime||"").slice(0,5)))dispatchInput.value=String(roster.dispatchTime).slice(0,5);
 }
 function closeCancelledEnRoute(){ $("cancelledEnRouteModal")?.classList.remove("show"); }
 async function verifyCancelledEnRoute(){
