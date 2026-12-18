@@ -464,7 +464,7 @@ function validate(){
   if(new URLSearchParams(location.search).get("embedded")==="1"&&parent!==window){
    staffedApparatusCatalog.splice(0,staffedApparatusCatalog.length);
    if(typeof parent.jfdRefreshCancelledEnRouteRoster!=="function")throw new Error("The RMS roster refresh service is unavailable.");
-   const fresh=await parent.jfdRefreshCancelledEnRouteRoster({dispatchTime:String(dispatchOverride||$("cancelledCallTime")?.value||"").trim()});
+   const fresh=await parent.jfdRefreshCancelledEnRouteRoster({dispatchTime:String(dispatchOverride||$("cancelledCallTime")?.value||"").trim(),incidentDate:String($("date")?.value||"").trim()});
    if(!fresh||!Array.isArray(fresh.staffedUnits))throw new Error("The RMS did not return the exact shift roster.");
    staffedApparatusCatalog.splice(0,staffedApparatusCatalog.length,...fresh.staffedUnits);
    staffingRosterWarning=String(fresh.rosterWarning||"");
