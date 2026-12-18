@@ -467,8 +467,9 @@ function openCancelledEnRoute(){
  const now=new Date(),hh=String(now.getHours()).padStart(2,"0"),mm=String(now.getMinutes()).padStart(2,"0");
  $("cancelledEnRouteTime").value=hh+":"+mm;
  $("cancelledEnRouteReason").value="";
- const assigned=Array.isArray(apparatus)?apparatus:[];
- $("cancelledEnRouteApparatus").innerHTML=assigned.length?assigned.map((a,i)=>'<label style="display:flex;align-items:center;gap:8px;margin:6px 10px 6px 0"><input type="checkbox" data-cancel-unit="'+esc(a.apparatus_id??a.unit_number??a.name??i)+'" style="width:auto" checked> '+esc(a.unit_number||a.name||a.unit||"Apparatus")+'</label>').join(""):'<span class="hint">No apparatus is currently assigned to this incident.</span>';
+ const assigned=Array.isArray(staffedApparatusCatalog)?staffedApparatusCatalog:[];
+ const alreadySelected=new Set((Array.isArray(apparatus)?apparatus:[]).filter(a=>!a.additional).map(a=>String(a.apparatus_id||"")));
+ $("cancelledEnRouteApparatus").innerHTML=assigned.length?assigned.map((a,i)=>{const id=String(a.apparatus_id??a.unit_number??a.name??i);return '<label style="display:flex;align-items:center;gap:8px;margin:6px 10px 6px 0"><input type="checkbox" data-cancel-unit="'+esc(id)+'" style="width:auto" '+(alreadySelected.has(id)?"checked":"")+' > '+esc(a.unit_number||a.name||a.unit||"Apparatus")+(a.station_name?' · '+esc(a.station_name):"")+'</label>';}).join(""):'<span class="hint">'+esc(staffingRosterWarning||"No apparatus with an assigned crew is listed on the exact incident-date and shift roster.")+'</span>';
  modal.classList.add("show");
 }
 function closeCancelledEnRoute(){ $("cancelledEnRouteModal")?.classList.remove("show"); }
@@ -480,7 +481,7 @@ async function verifyCancelledEnRoute(){
  if(mins(cancelled)<mins(dispatch))return alert("Cancelled time must be the same as or later than the call / dispatch time.");
  if(!reason)return alert("Enter the reason for cancellation.");
  const selected=[...document.querySelectorAll("#cancelledEnRouteApparatus [data-cancel-unit]:checked")].map(el=>{
-   const key=el.dataset.cancelUnit;return (apparatus||[]).find((a,i)=>String(a.apparatus_id??a.unit_number??a.name??i)===key);
+   const key=el.dataset.cancelUnit;return (staffedApparatusCatalog||[]).find((a,i)=>String(a.apparatus_id??a.unit_number??a.name??i)===key);
  }).filter(Boolean).map(a=>({apparatus_id:a.apparatus_id||null,unit_number:a.unit_number||a.name||a.unit||"Apparatus",station_name:a.station_name||"",crew:Array.isArray(a.crew)?a.crew.map(c=>({name:c.name||"",role:c.role||""})):[]}));
  if(!selected.length)return alert("Select at least one assigned apparatus.");
  if(new URLSearchParams(location.search).get("embedded")!=="1"||parent===window||typeof parent.jfdCancelEnRoute!=="function")return alert("This cancellation must be saved from an incident in JFD RMS.");
