@@ -2689,7 +2689,7 @@ function reportsHome(){
 function reportBack(){return '<button type="button" onclick="renderReports()" class="border px-3 py-2 rounded-lg font-bold">← Reports</button>';}
 function reportRowsHtml(items){
  const groups={};
- (items||[]).forEach(x=>{const cad=String(x.i?.cad||"NO-CAD-"+(x.i?.location||"incident"));(groups[cad]||(groups[cad]=[])).push(x);});
+ (items||[]).forEach(x=>{const cad=String(x.i?.cad||"NO-CAD-"+(x.i?.location||"incident"));const key=x.rep?.report_type==="cancelled_en_route"&&x.rep?.moved_to_incident_reports===true?cad+"::MOVED-CANCELLED::"+String(x.rep?.report_id||""):cad;(groups[key]||(groups[key]=[])).push(x);});
  const list=Object.values(groups);
  return list.length?list.map(group=>{
    const primary=group.find(v=>jfdReportNeedsNeris(v.rep))||group.find(v=>!String(v.rep?.report_type||"").startsWith("pcr_")&&!v.rep?.data?.isPatientCareReport)||group[0];
