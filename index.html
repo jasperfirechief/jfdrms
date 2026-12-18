@@ -4567,7 +4567,7 @@ window.jfdRefreshCancelledEnRouteRoster=async function(options={}){
   const crew=(Array.isArray(row.daily_personnel_assignments)?row.daily_personnel_assignments:[]).filter(x=>x.personnel_id&&x.personnel?.role!=="clerk").map(x=>({personnel_id:x.personnel_id,name:[x.personnel?.first_name,x.personnel?.last_name].filter(Boolean).join(" "),role:String(x.assignment_role||"firefighter").toLowerCase()}));
   return {apparatus_id:ap.apparatus_id,unit_number:ap.unit_number,name:ap.unit_number,apparatus_type:ap.apparatus_type||"",station_id:row.station_id,station_name:stationNames.get(String(row.station_id))||"",assignment_id:row.assignment_id,additional:false,crew,officer:crew.find(x=>x.role==="officer")?.name||"",driver:crew.find(x=>x.role==="driver")?.name||""};
  }).filter(Boolean);
- return {staffedUnits,staffingDate,shift,rosterWarning:staffedUnits.length?"":"No apparatus are assigned on the exact "+staffingDate+" "+shift+" Shift roster."};
+ return {staffedUnits,staffingDate,shift,incidentDate:parts.date,dispatchTime:String(parts.time||"").slice(0,5),rosterWarning:staffedUnits.length?"":"No apparatus are assigned on the exact "+staffingDate+" "+shift+" Shift roster."};
 };
 window.jfdCancelEnRoute=async function(payload){
  const ctx=window.jfdSandboxIncidentContext(),cad=String(ctx.cad||payload?.cad||"").trim(),incidentId=Number(ctx.incidentId||0);
