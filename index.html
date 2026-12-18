@@ -4575,6 +4575,7 @@ window.jfdCancelEnRoute=async function(payload){
  if(!validTime(dispatch)||!validTime(cancelled))throw new Error("Call and cancelled times must use 24-hour HH:MM format.");
  if(mins(cancelled)<mins(dispatch))throw new Error("Cancelled time must be the same as or later than dispatch time.");
  if(!reason)throw new Error("Cancellation reason is required.");
+ if(!String(payload?.primaryIncidentType||"").trim())throw new Error("Select a Primary Incident Type from the NERIS choices.");
  if(!Array.isArray(payload.apparatus)||!payload.apparatus.length)throw new Error("Select at least one assigned apparatus.");
  const ir=await db.from("incidents").select("reports,dispatch_time,location").eq("cad",cad).maybeSingle();
  if(ir.error)throw new Error(ir.error.message);if(!ir.data)throw new Error("Incident not found.");
