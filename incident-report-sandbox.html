@@ -353,6 +353,15 @@ function assignCrewRole(el){const ui=Number(el.dataset.crewUnit),ci=Number(el.da
 function removeCrewMember(ui,ci){apparatus[ui]?.crew?.splice(ci,1);if(apparatus[ui])syncUnitRoles(apparatus[ui]);renderApparatus();renderOtherPersonnel();update()}
 
 function jfdParseTime24(value){const v=String(value||"").trim();if(!v)return "";let m=v.match(/(?:^|[T\s])(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?$/i);if(!m)m=v.match(/^(\d{1,2}):(\d{2})$/);if(!m){const digits=v.match(/^(\d{3,4})$/);m=digits?[v,v.length===3?v.slice(0,1):v.slice(0,2),v.slice(-2)]:null}if(!m)return v;const h=Number(m[1]),min=Number(m[2]);if(h>23||min>59)return v;return String(h).padStart(2,"0")+":"+String(min).padStart(2,"0")}
+function jfdExtractClock(value){
+ const raw=String(value??"").trim();if(!raw)return "";
+ const zoned=/T\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(raw);
+ if(zoned){const date=new Date(raw);if(!Number.isNaN(date.getTime()))return new Intl.DateTimeFormat("en-GB",{timeZone:"America/Chicago",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(date);}
+ const match=raw.match(/(?:^|[T\s])(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?\s*(AM|PM)?(?=$|Z|[+-]\d{2}(?::?\d{2})?$)/i);
+ if(match){let hour=Number(match[1]),minute=Number(match[2]);const meridiem=(match[3]||"").toUpperCase();if(minute>59||hour>(meridiem?12:23)||hour<0||(meridiem&&hour<1))return "";if(meridiem)hour=(hour%12)+(meridiem==="PM"?12:0);return String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0");}
+ const compact=raw.match(/^(\d{3,4})$/);if(compact){const digits=compact[1].padStart(4,"0"),hour=Number(digits.slice(0,2)),minute=Number(digits.slice(2));if(hour<=23&&minute<=59)return digits.slice(0,2)+":"+digits.slice(2);}
+ return "";
+}
 function normalizeTimeField(el){if(!el)return;const normalized=jfdParseTime24(el.value);if(normalized!==el.value)el.value=normalized}
 function responseDateControl(key,date){
  const same=date===($('date').value||date);
