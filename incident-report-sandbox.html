@@ -573,7 +573,9 @@ replace(people,data.people||[]);
  renderSecondaryIncidentTypes();renderApparatus();renderVehicles();renderPeople();renderMutualAid();renderHazmat();renderMitigationEntries();renderHazmatConsequences();renderCasualties();renderExposures();renderRescues();renderOtherPersonnel();update();
  const logo=parent.document.querySelector('#app header img[alt="Jasper Fire Department logo"]');if(logo&&$("jfdRmsLogo"))$("jfdRmsLogo").src=logo.src;
  if($("saveStatus"))$("saveStatus").textContent=prior?"Loaded saved RMS draft":"Incident details loaded from JFD RMS";
+ if(window.parent!==window)parent.postMessage({type:"JFD_RMS_INIT_ACK",initId:msg.initId,counts:{apparatus:additionalApparatusCatalog.length,staffed:staffedApparatusCatalog.length,personnel:departmentPersonnel.length,patients:patients.length}},location.origin);
 });
+if(window.parent!==window)parent.postMessage({type:"JFD_RMS_READY"},location.origin);
 </script>
 
 </body></html>
