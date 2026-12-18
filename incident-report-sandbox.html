@@ -516,7 +516,9 @@ window.jfdSandboxInvalidTimes=function(){const re=/^([01][0-9]|2[0-3]):[0-5][0-9
 bindJfd24HourTimeInputs(document);
 const standaloneParams=new URLSearchParams(location.search),urlStandaloneNumber=String(standaloneParams.get("cad")||"").trim();if(standaloneParams.get("standalone")==="1"&&urlStandaloneNumber&&$("cad")){$("cad").value=urlStandaloneNumber;$("cad").readOnly=true;}
 window.addEventListener("message",function(ev){
- if(ev.origin!==location.origin||!ev.data||ev.data.type!=="JFD_RMS_INIT")return;
+ if(ev.origin!==location.origin||!ev.data)return;
+ if(ev.data.type==="JFD_RMS_PING"){if(window.parent!==window)parent.postMessage({type:"JFD_RMS_READY"},location.origin);return;}
+ if(ev.data.type!=="JFD_RMS_INIT")return;
  const msg=ev.data,inc=msg.incident||{},det=msg.details||{},prior=msg.prior||null, saved=prior?.data?.sandboxRecord||null;
  const base=saved?.incident||{};
  const set=(id,v)=>{const e=$(id);if(e&&v!==undefined&&v!==null)e.value=String(v);};
