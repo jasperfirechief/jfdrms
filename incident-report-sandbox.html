@@ -99,7 +99,7 @@ input,select,textarea{width:100%;border:1px solid #cbd4dd;border-radius:7px;back
 
 <div class="sticky"><div class="sticky-in"><span class="status" id="saveStatus">Not saved</span><div class="actions"><button onclick="saveDraft()">Save Draft</button><button class="green" onclick="finish()">Validate &amp; Finish</button></div></div></div>
 
-<div class="modal" id="cancelledEnRouteModal"><div class="modal-card"><div class="modal-head"><b>Cancelled En Route</b><button type="button" onclick="closeCancelledEnRoute()">Close</button></div><form class="modal-form" id="cancelledEnRouteForm" onsubmit="event.preventDefault();verifyCancelledEnRoute()"><div class="fields"><div class="field"><label>Call / Dispatch Time</label><input id="cancelledCallTime" readonly></div><div class="field wide"><label class="req">Primary Incident Type</label><div class="combo"><input id="cancelledPrimaryIncidentType" data-combo-list="incidentTypes" placeholder="Search incident type" autocomplete="off" aria-label="Primary Incident Type"><span class="combo-arrow">▾</span></div></div><div class="field"><label class="req">Cancelled Time</label><input id="cancelledEnRouteTime" type="text" inputmode="numeric" maxlength="5" placeholder="HH:MM" autocomplete="off" required></div><div class="field full"><label class="req">Cancelled Apparatus</label><div id="cancelledEnRouteApparatus" class="choice"></div></div><div class="field full"><label class="req">Reason for Cancellation</label><textarea id="cancelledEnRouteReason" rows="3" required placeholder="Enter the reason the call was cancelled while en route"></textarea></div></div><div class="actions" style="justify-content:flex-end;margin-top:16px"><button type="button" onclick="closeCancelledEnRoute()">Cancel</button><button class="green" type="submit">Verify Cancelled En Route</button></div></form></div></div>
+<div class="modal" id="cancelledEnRouteModal"><div class="modal-card"><div class="modal-head"><b>Cancelled En Route</b><button type="button" onclick="closeCancelledEnRoute()">Close</button></div><form class="modal-form" id="cancelledEnRouteForm" onsubmit="event.preventDefault();verifyCancelledEnRoute()"><div class="fields"><div class="field"><label>Call / Dispatch Time</label><input id="cancelledCallTime" type="text" inputmode="numeric" maxlength="5" placeholder="HH:MM" autocomplete="off"></div><div class="field wide"><label class="req">Primary Incident Type</label><div class="combo"><input id="cancelledPrimaryIncidentType" data-combo-list="incidentTypes" placeholder="Search incident type" autocomplete="off" aria-label="Primary Incident Type"><span class="combo-arrow">▾</span></div></div><div class="field"><label class="req">Cancelled Time</label><input id="cancelledEnRouteTime" type="text" inputmode="numeric" maxlength="5" placeholder="HH:MM" autocomplete="off" required></div><div class="field full"><label class="req">Cancelled Apparatus</label><div id="cancelledEnRouteApparatus" class="choice"></div></div><div class="field full"><label class="req">Reason for Cancellation</label><textarea id="cancelledEnRouteReason" rows="3" required placeholder="Enter the reason the call was cancelled while en route"></textarea></div></div><div class="actions" style="justify-content:flex-end;margin-top:16px"><button type="button" onclick="closeCancelledEnRoute()">Cancel</button><button class="green" type="submit">Verify Cancelled En Route</button></div></form></div></div>
 <div class="modal" id="patientModal"><div class="modal-card"><div class="modal-head"><b>Patient / PCR</b><button type="button" onclick="closePatient()">Close</button></div><form class="modal-form" id="patientForm" onsubmit="event.preventDefault();savePatient()"><div class="fields">
 <div class="field wide"><label class="req">Patient Name</label><input name="name"></div><div class="field"><label>Sex</label><select name="sex"><option value="">Choose</option><option>Female</option><option>Male</option><option>Unknown</option></select></div><div class="field"><label>Age</label><input name="age" type="number" min="0"></div><div class="field"><label>Date of Birth</label><input name="dob" type="date"></div>
 <div class="field"><label class="req">Care Provided?</label><div class="choice"><label><input type="radio" name="care" value="Yes"> Yes</label><label><input type="radio" name="care" value="No"> No</label></div></div>
@@ -457,30 +457,14 @@ function validate(){
  if(actionData.action_selection_incomplete?.length)e.push('Complete the required NERIS action details: '+actionData.action_selection_incomplete.join(', ')+'.');
  const noEmergencyOrCancelled=(actionData.no_action_taken===true&&['NO_INCIDENT_FOUND','CANCELLED'].includes(String(actionData.rNoActionReason||'').trim().toUpperCase()))||!!String($('cancelled')?.value||'').trim()||(apparatus.length>0&&apparatus.every(a=>!!String(a.cancelled||'').trim()));
  if($('call').value==='MVA'&&!vehicles.length&&!noEmergencyOrCancelled)e.push('MVA requires at least one vehicle unless no incident was found or the response was cancelled.');
- if(mutualAid.fd.length+mutualAid.nonfd.length>3)e.push('No more than three mutual-aid agencies may be documented.');
- return e;
-}
-async function openCancelledEnRoute(){
- const modal=$("cancelledEnRouteModal"),call=$("dispatch")?.value||"";
- if(!modal)return;
- $("cancelledCallTime").value=call;
- const primary=$("cancelledPrimaryIncidentType"),current=$("type");
- if(primary){primary.value="";delete primary.dataset.comboValue;}
- if(primary&&current){
-  const raw=String(current.value||"").trim();
-  const match=comboOptions(primary).find(o=>String(o.value)===String(comboValue(current)||raw)||o.label.toLowerCase()===raw.toLowerCase()||String(o.value).toLowerCase()===raw.toLowerCase());
-  if(match)comboSet(primary,match.value,match.label);else if(raw)primary.value=raw;
- }
- const now=new Date(),hh=String(now.getHours()).padStart(2,"0"),mm=String(now.getMinutes()).padStart(2,"0");
- $("cancelledEnRouteTime").value=hh+":"+mm;
- $("cancelledEnRouteReason").value="";
+ if(mutualAid.fd.length+mutualAid.nonfd.length>3)e.pushasync function refreshCancelledEnRouteRoster(dispatchOverride,preserveSelection=true){
+ const previous=preserveSelection?new Set([...document.querySelectorAll("#cancelledEnRouteApparatus [data-cancel-unit]:checked")].map(el=>String(el.dataset.cancelUnit))):new Set();
  $("cancelledEnRouteApparatus").innerHTML='<span class="hint">Refreshing the exact incident-date and shift roster…</span>';
- modal.classList.add("show");
  try{
   if(new URLSearchParams(location.search).get("embedded")==="1"&&parent!==window){
    staffedApparatusCatalog.splice(0,staffedApparatusCatalog.length);
    if(typeof parent.jfdRefreshCancelledEnRouteRoster!=="function")throw new Error("The RMS roster refresh service is unavailable.");
-   const fresh=await parent.jfdRefreshCancelledEnRouteRoster();
+   const fresh=await parent.jfdRefreshCancelledEnRouteRoster({dispatchTime:String(dispatchOverride||$("cancelledCallTime")?.value||"").trim()});
    if(!fresh||!Array.isArray(fresh.staffedUnits))throw new Error("The RMS did not return the exact shift roster.");
    staffedApparatusCatalog.splice(0,staffedApparatusCatalog.length,...fresh.staffedUnits);
    staffingRosterWarning=String(fresh.rosterWarning||"");
@@ -491,16 +475,38 @@ async function openCancelledEnRoute(){
   staffingRosterWarning="The exact incident-date and shift roster could not be refreshed: "+(error?.message||String(error));
  }
  const assigned=Array.isArray(staffedApparatusCatalog)?staffedApparatusCatalog:[];
- const alreadySelected=new Set((Array.isArray(apparatus)?apparatus:[]).filter(a=>!a.additional).map(a=>String(a.apparatus_id||"")));
  $("cancelledEnRouteApparatus").innerHTML=assigned.length?assigned.map((a,i)=>{
   const id=String(a.apparatus_id??a.unit_number??a.name??i),crew=(Array.isArray(a.crew)?a.crew:[]).map(x=>x.name).filter(Boolean).join(", ");
-  return '<label style="display:flex;align-items:flex-start;gap:8px;margin:8px 10px 8px 0"><input type="checkbox" data-cancel-unit="'+esc(id)+'" style="width:auto;margin-top:3px" '+(alreadySelected.has(id)?"checked":"")+' ><span><b>'+esc(a.unit_number||a.name||a.unit||"Apparatus")+'</b>'+(a.station_name?' · '+esc(a.station_name):"")+'<small style="display:block;color:#64748b">'+esc(crew||"Crew not recorded on roster")+'</small></span></label>';
+  return '<label style="display:flex;align-items:flex-start;gap:8px;margin:8px 10px 8px 0"><input type="checkbox" data-cancel-unit="'+esc(id)+'" style="width:auto;margin-top:3px" '+(previous.has(id)?"checked":"")+' ><span><b>'+esc(a.unit_number||a.name||a.unit||"Apparatus")+'</b>'+(a.station_name?' · '+esc(a.station_name):"")+'<small style="display:block;color:#64748b">'+esc(crew||"Crew not recorded on roster")+'</small></span></label>';
  }).join(""):'<span class="hint">'+esc(staffingRosterWarning||"No apparatus are assigned on the exact incident-date and shift roster.")+'</span>';
+}
+async function openCancelledEnRoute(){
+ const modal=$("cancelledEnRouteModal"),call=$("dispatch")?.value||"";
+ if(!modal)return;
+ $("cancelledCallTime").value=call;
+ const dispatchInput=$("cancelledCallTime");
+ if(dispatchInput&&!dispatchInput.dataset.rosterRefreshBound){
+  dispatchInput.addEventListener("change",()=>refreshCancelledEnRouteRoster(dispatchInput.value,false));
+  dispatchInput.dataset.rosterRefreshBound="1";
+ }
+ const primary=$("cancelledPrimaryIncidentType"),current=$("type");
+ if(primary){primary.value="";delete primary.dataset.comboValue;}
+ if(primary&&current){
+  const raw=String(current.value||"").trim();
+  const match=comboOptions(primary).find(o=>String(o.value)===String(comboValue(current)||raw)||o.label.toLowerCase()===raw.toLowerCase()||String(o.value).toLowerCase()===raw.toLowerCase());
+  if(match)comboSet(primary,match.value,match.label);else if(raw)primary.value=raw;
+ }
+ const now=new Date(),hh=String(now.getHours()).padStart(2,"0"),mm=String(now.getMinutes()).padStart(2,"0");
+ $("cancelledEnRouteTime").value=hh+":"+mm;
+ $("cancelledEnRouteReason").value="";
+ modal.classList.add("show");
+ await refreshCancelledEnRouteRoster(call,true);
+}tus are assigned on the exact incident-date and shift roster.")+'</span>';
 }
 function closeCancelledEnRoute(){ $("cancelledEnRouteModal")?.classList.remove("show"); }
 async function verifyCancelledEnRoute(){
- const dispatch=String($("dispatch")?.value||"").trim(),cancelled=String($("cancelledEnRouteTime")?.value||"").trim(),reason=String($("cancelledEnRouteReason")?.value||"").trim(),primaryType=$("cancelledPrimaryIncidentType");
- if(!dispatch)return alert("The call / dispatch time is required before cancelling en route.");
+ const dispatch=String($("cancelledCallTime")?.value||"").trim(),cancelled=String($("cancelledEnRouteTime")?.value||"").trim(),reason=String($("cancelledEnRouteReason")?.value||"").trim(),primaryType=$("cancelledPrimaryIncidentType");
+ if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(dispatch))return alert("Enter the call / dispatch time in 24-hour HH:MM format.");
  if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(cancelled))return alert("Enter the cancelled time in 24-hour HH:MM format.");
  const mins=v=>{const p=v.split(":").map(Number);return p[0]*60+p[1]};
  if(mins(cancelled)<mins(dispatch))return alert("Cancelled time must be the same as or later than the call / dispatch time.");
@@ -641,7 +647,7 @@ replace(people,data.people||[]);
  replace(mutualAid.nonfd,data.response?.mutualAid?.nonfd||[]);
  ["mva","fire","hazmat"].forEach(k=>$(k)?.classList.toggle("show",!!data.conditional?.[k]));
  renderSecondaryIncidentTypes();renderApparatus();renderVehicles();renderPeople();renderMutualAid();renderHazmat();renderMitigationEntries();renderHazmatConsequences();renderCasualties();renderExposures();renderRescues();renderOtherPersonnel();update();
- const logo=parent.document.querySelector('#app header img[alt="Jasper Fire Department logo"]');if(logo&&$("jfdRmsLogo"))$("jfdRmsLogo").src=logo.src;
+ const logo=parent.document.querySelector('#app header img[alt="Jasper Fire Department logo"]')||parent.document.querySelector("#app header img");if(logo&&$("jfdRmsLogo")){const logoSrc=logo.currentSrc||logo.src;if(logoSrc)$("jfdRmsLogo").src=logoSrc;}
  if($("saveStatus"))$("saveStatus").textContent=prior?"Loaded saved RMS draft":"Incident details loaded from JFD RMS";
  if(window.parent!==window)parent.postMessage({type:"JFD_RMS_INIT_ACK",initId:msg.initId,counts:{apparatus:additionalApparatusCatalog.length,staffed:staffedApparatusCatalog.length,personnel:departmentPersonnel.length,patients:patients.length}},location.origin);
  }catch(initError){console.error("JFD report initialization failed",initError);if(window.parent!==window)parent.postMessage({type:"JFD_RMS_INIT_ACK",initId:ev.data?.initId,error:String(initError?.message||initError)},location.origin);}
