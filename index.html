@@ -1319,6 +1319,72 @@ async function renderNerisReviewQueue(){
     return '<div class="border rounded-lg p-3 flex flex-wrap justify-between gap-3"><div><b>'+esc(reportTitle)+'</b><div class="text-sm font-semibold mt-1">CAD '+esc(x.i.cad||"Not provided")+'</div><div class="text-sm text-slate-500">'+esc(address)+'</div><div class="text-xs text-slate-500 mt-1">Call Type: '+esc(callType||"Not provided")+'</div></div><button type="button" class="bg-amber-600 text-white px-3 py-2 rounded font-bold" data-admin-review-cad="'+esc(x.i.cad||"")+'" data-admin-review-id="'+esc(x.rep.report_id||"")+'" onclick="openSavedReport(this.dataset.adminReviewCad,this.dataset.adminReviewId);return false;">Review / Submit</button></div>';
   }).join("")||'<p class="text-sm text-slate-500">No reports awaiting NERIS review.</p>';
 }
+window.adminSubmitCancelledEnRoute=async function(btn){
+  try{
+    if(profile?.app_role!=="admin")return alert("Administrator access required.");
+    const cad=String(btn?.dataset?.cad||"").trim(),reportId=String(btn?.dataset?.reportId||"").trim();
+    if(!cad||!reportId)return alert("CAD and cancellation report identifiers are required.");
+    btn.disabled=true;btn.textContent="Checking NERIS…";
+    const incident=await db.from("incidents").select("*").eq("cad",cad).maybeSingle();
+    if(incident.error||!incident.data)throw new Error(incident.error?.message||"Incident not found.");
+    const reports=Array.isArray(incident.data.reports)?incident.data.reports:[],idx=reports.findIndex(x=>String(x?.report_id||"")===reportId);
+    if(idx<0)throw new Error("Cancelled En Route record not found.");
+    const rep=reports[idx],c=rep?.data?.cancelledEnRoute||{};
+    if(rep.report_type!=="cancelled_en_route"||!["complete","completed"].includes(String(rep.status||"")))throw new Error("Only a completed Cancelled En Route record can be submitted.");
+    if(rep.status==="submitted_to_neris")throw new Error("This cancellation has already been submitted to NERIS.");
+    const rawType=String(c.incidentType||c.callType||incident.data.type||"").trim().toUpperCase();
+    const normalized=rawType.replace(/[^A-Z0-9]+/g," ").trim();
+    const typeMap=[
+      [/^(FIRE ALARM|FIRE SMOKE ALARM|SMOKE ALARM)$/,"PUBSERV|ALARMS_NONMED|FIRE_ALARM"],
+      [/^(CO ALARM|CARBON MONOXIDE ALARM)$/,"PUBSERV|ALARMS_NONMED|CO_ALARM"],
+      [/^(GAS ALARM)$/,"PUBSERV|ALARMS_NONMED|GAS_ALARM"],
+      [/^(RESP DISTRESS DIFF BREATHING|RESPIRATORY DISTRESS|DIFFICULTY BREATHING|BREATHING PROBLEMS|SHORTNESS OF BREATH)$/,"MEDICAL|ILLNESS|BREATHING_PROBLEMS"]
+    ];
+    const mapped=typeMap.find(([pattern])=>pattern.test(normalized))?.[1];
+    if(!mapped)throw new Error("The saved call type (“"+(rawType||"blank")+"”) does not have a verified NERIS incident-type mapping yet. No submission was sent.");
+    const details=await db.from("incident_details").select("*").eq("cad",cad).maybeSingle();
+    if(details.error)throw new Error(details.error.message);
+    const incidentId=Number(details.data?.incident_id||0)||null;
+    if(!incidentId)throw new Error("Incident detail record not found.");
+    const duplicateCheck=await db.rpc("neris_report_already_submitted",{p_incident_id:incidentId,p_report_id:reportId});
+    if(duplicateCheck.error)throw new Error("Could not verify whether NERIS already has this report: "+duplicateCheck.error.message);
+    if(duplicateCheck.data===true)throw new Error("NERIS already has a submission recorded for this cancellation. It will not be sent again.");
+    const date=String(c.date||"").slice(0,10),dispatchTime=String(c.dispatchTime||"").trim(),cancelledTime=String(c.cancelledTime||"").trim();
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^\d{1,2}:\d{2}$/.test(dispatchTime)||!/^\d{1,2}:\d{2}$/.test(cancelledTime))throw new Error("The saved cancellation is missing its incident date, dispatch time, or cancellation time. No submission was sent.");
+    const dispatchAt=date+"T"+dispatchTime,cancelledMinutes=cancelledTime.split(":").map(Number),dispatchMinutes=dispatchTime.split(":").map(Number);
+    let cancelledDate=date;
+    if(cancelledMinutes[0]*60+cancelledMinutes[1]<dispatchMinutes[0]*60+dispatchMinutes[1]){
+      const [y,m,d]=date.split("-").map(Number);cancelledDate=new Date(Date.UTC(y,m-1,d+1)).toISOString().slice(0,10);
+    }
+    const cancelledAt=cancelledDate+"T"+cancelledTime;
+    const callType=String(c.callType||incident.data.type||"Incident").trim();
+    const reason=String(c.reason||"Cancelled en route").trim();
+    const data={
+      rCad:cad,rDispatchIncidentNumber:cad,rDate:date,rDispatch:dispatchAt,rIncidentClear:cancelledAt,
+      rLocation:String(c.location||incident.data.location||"").trim(),
+      rPrimaryIncidentType:mapped,incident_types:[mapped],
+      rNarrative:"Dispatch for "+callType+". Cancelled en route. "+reason,
+      responding_apparatus:(Array.isArray(c.apparatus)?c.apparatus:[]).filter(x=>x?.unit_number).map(x=>({
+        unit_number:String(x.unit_number),
+        times:{dispatch:dispatchAt,cancelled:cancelledAt}
+      }))
+    };
+    if(!data.rLocation)throw new Error("The saved cancellation has no incident location. No submission was sent.");
+    const validation=await validateNerisPayloadWithApi(data);
+    if(!validation.ok)throw new Error("NERIS validation could not approve this cancellation:\n\n"+(validation.errors||["Validation failed."]).join("\n")+"\n\nNo submission was sent.");
+    if(!confirm("NERIS validation passed for CAD "+cad+" ("+rawType+"). Submit this completed Cancelled En Route record to NERIS?"))return;
+    btn.textContent="Submitting…";
+    const result=await submitReportToNeris(data,incidentId,true,reportId,cad);
+    if(!result.ok)throw new Error(result.error||"NERIS submission failed.");
+    alert("Cancelled En Route record submitted to NERIS.");
+    await renderReports();await loadIncidents();await renderNerisReviewQueue();
+  }catch(error){
+    console.error("adminSubmitCancelledEnRoute failed:",error);
+    alert("Unable to submit this cancellation to NERIS: "+(error?.message||String(error)));
+  }finally{
+    if(btn?.isConnected){btn.disabled=false;btn.textContent="Submit to NERIS";}
+  }
+};
 window.adminSubmitReport=async function(cad,idx){
   try{
   if(profile?.app_role!=="admin")return alert("Administrator access required.");
@@ -2671,7 +2737,7 @@ function reportTypeLabel(rep){return rep?.report_type==="cancelled_en_route"?"Ca
 function jfdPcrIsMedical(rep){if(!String(rep?.report_type||"").startsWith("pcr_"))return false;const d=rep?.data||{};const primary=String(d.rPrimaryIncidentType||(Array.isArray(d.incident_types)?d.incident_types[0]:"")||"").trim();return primary.startsWith("MEDICAL|");}
 function jfdReportNeedsNeris(rep){if(!rep||rep.report_type==="cancelled_en_route"||rep.status==="submitted_to_neris"||rep.status==="neris_deleted")return false;if(String(rep.report_type||"").startsWith("pcr_")&&!jfdPcrIsMedical(rep))return false;return rep.status==="ready_for_neris"||rep.status==="complete"||rep.status==="completed";}
 function jfdReportIsFinished(rep){return !!rep&&["complete","completed","completed_department_only","ready_for_neris","submitted_to_neris","neris_deleted"].includes(String(rep.status||""));}
-function reportStatusLabel(status,rep){if(rep?.report_type==="cancelled_en_route")return "Cancelled en route: non-NERIS";if(String(rep?.report_type||"").startsWith("pcr_")&&!jfdPcrIsMedical(rep))return "Completed — department records only";return ({draft:"Draft",complete:"Finished — not yet accepted by NERIS",completed_department_only:"Completed — department records only",ready_for_neris:"Awaiting NERIS Submission",submitted_to_neris:"Completed — accepted by NERIS",neris_deleted:"Deleted from NERIS"}[status]||humanReportKey(status||"Saved"));}
+function reportStatusLabel(status,rep){if(rep?.report_type==="cancelled_en_route")return status==="submitted_to_neris"?"Completed — accepted by NERIS":status==="ready_for_neris"?"Awaiting NERIS Review":"Cancelled en route: non-NERIS";if(String(rep?.report_type||"").startsWith("pcr_")&&!jfdPcrIsMedical(rep))return "Completed — department records only";return ({draft:"Draft",complete:"Finished — not yet accepted by NERIS",completed_department_only:"Completed — department records only",ready_for_neris:"Awaiting NERIS Submission",submitted_to_neris:"Completed — accepted by NERIS",neris_deleted:"Deleted from NERIS"}[status]||humanReportKey(status||"Saved"));}
 function reportsHome(){
  const rows=window._jfdReportRows||[],c={draft:0,fire:0,cancelled_en_route:0,ready_for_neris:0,neris_deleted:0},readyIncidentCads=new Set();
  if(profile?.app_role==="clerk"){
@@ -2696,20 +2762,20 @@ function reportsHome(){
 function reportBack(){return '<button type="button" onclick="renderReports()" class="border px-3 py-2 rounded-lg font-bold">← Reports</button>';}
 function reportRowsHtml(items){
  const groups={};
- (items||[]).forEach(x=>{const cad=String(x.i?.cad||"NO-CAD-"+(x.i?.location||"incident"));const key=x.rep?.report_type==="cancelled_en_route"&&x.rep?.moved_to_incident_reports===true?cad+"::MOVED-CANCELLED::"+String(x.rep?.report_id||""):cad;(groups[key]||(groups[key]=[])).push(x);});
+ (items||[]).forEach(x=>{const cad=String(x.i?.cad||"NO-CAD-"+(x.i?.location||"incident"));const key=x.rep?.report_type==="cancelled_en_route"?cad+"::CANCELLED::"+String(x.rep?.report_id||""):cad;(groups[key]||(groups[key]=[])).push(x);});
  const list=Object.values(groups);
  return list.length?list.map(group=>{
    const primary=group.find(v=>jfdReportNeedsNeris(v.rep))||group.find(v=>!String(v.rep?.report_type||"").startsWith("pcr_")&&!v.rep?.data?.isPatientCareReport)||group[0];
    const x=primary,allReports=group.map(v=>v.rep),cad=String(x.i?.cad||""),rid=String(x.rep?.report_id||"");
    const ready=allReports.some(jfdReportNeedsNeris),submitted=allReports.some(r=>r.status==="submitted_to_neris"),deleted=allReports.some(r=>r.status==="neris_deleted"),drafts=allReports.some(r=>r.status==="draft"&&!jfdReportNeedsNeris(r));
-   const status=x.rep?.report_type==="cancelled_en_route"?"Cancelled en route: non-NERIS":ready?"Awaiting NERIS Review":submitted?"Completed — accepted by NERIS":deleted?"Deleted from NERIS":drafts?"Draft":reportStatusLabel(x.rep?.status,x.rep)||"Saved";
-   const canOpen=!!cad&&!!rid, canSubmit=profile?.app_role==="admin"&&allReports.some(jfdReportNeedsNeris);
+   const status=x.rep?.report_type==="cancelled_en_route"?reportStatusLabel(x.rep?.status,x.rep):ready?"Awaiting NERIS Review":submitted?"Completed — accepted by NERIS":deleted?"Deleted from NERIS":drafts?"Draft":reportStatusLabel(x.rep?.status,x.rep)||"Saved";
+   const canOpen=!!cad&&!!rid, canSubmit=profile?.app_role==="admin"&&allReports.some(jfdReportNeedsNeris), canSubmitCancellation=profile?.app_role==="admin"&&x.rep?.report_type==="cancelled_en_route"&&["complete","completed"].includes(String(x.rep?.status||""));
    const button=(label,cls,action)=>'<button type="button" '+(canOpen?'':'disabled ')+'data-cad="'+esc(cad)+'" data-report-id="'+esc(rid)+'" data-report-action="'+action+'" onclick="window.jfdHandleReportAction(this)" class="'+cls+'">'+label+'</button>';
    const actions=(profile?.app_role==="admin"&&x.rep?.status!=="submitted_to_neris"?'<button type="button" data-edit-cad="'+esc(cad)+'" data-edit-report-id="'+esc(rid)+'" onclick="return window.editSavedReportFromButton(this)" class="bg-indigo-700 text-white px-3 py-2 rounded-lg text-sm font-bold">Edit Report</button>':"")+
      button("Open PDF","bg-slate-950 text-white px-3 py-2 rounded-lg text-sm font-bold","open")+
      button("Download PDF","bg-blue-700 text-white px-3 py-2 rounded-lg text-sm font-bold","download")+
      button("Email PDF","bg-emerald-700 text-white px-3 py-2 rounded-lg text-sm font-bold","email")+
-     (x.rep?.report_type==="cancelled_en_route"&&x.rep?.moved_to_incident_reports!==true&&profile?.app_role==="admin"?button("Send to Incident Reports","bg-amber-700 text-white px-3 py-2 rounded-lg text-sm font-bold","move_to_incident_reports"):"")+(canSubmit?button("Submit to NERIS","bg-amber-600 text-white px-3 py-2 rounded-lg text-sm font-bold","submit"):"")+(profile?.app_role==="admin"?allReports.filter(r=>r.status==="submitted_to_neris").map(r=>'<button type="button" data-cad="'+esc(cad)+'" data-report-id="'+esc(r.report_id||"")+'" data-report-action="delete_neris" onclick="window.jfdHandleReportAction(this)" class="bg-red-700 text-white px-3 py-2 rounded-lg text-sm font-bold">Delete from NERIS</button>').join(""):"");
+     (x.rep?.report_type==="cancelled_en_route"&&x.rep?.moved_to_incident_reports!==true&&profile?.app_role==="admin"?button("Send to Incident Reports","bg-amber-700 text-white px-3 py-2 rounded-lg text-sm font-bold","move_to_incident_reports"):"")+(canSubmitCancellation?button("Submit to NERIS","bg-amber-600 text-white px-3 py-2 rounded-lg text-sm font-bold","submit_cancelled_neris"):"")+(canSubmit?button("Submit to NERIS","bg-amber-600 text-white px-3 py-2 rounded-lg text-sm font-bold","submit"):"")+(profile?.app_role==="admin"?allReports.filter(r=>r.status==="submitted_to_neris").map(r=>'<button type="button" data-cad="'+esc(cad)+'" data-report-id="'+esc(r.report_id||"")+'" data-report-action="delete_neris" onclick="window.jfdHandleReportAction(this)" class="bg-red-700 text-white px-3 py-2 rounded-lg text-sm font-bold">Delete from NERIS</button>').join(""):"");
    return '<div class="border rounded-2xl p-5 bg-white shadow-sm"><div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2"><div class="font-black text-lg">'+esc(x.i.cad||"No CAD")+'</div><span class="text-xs font-bold px-2 py-1 rounded bg-slate-100">'+esc(status)+'</span></div><div class="text-sm text-slate-700 mt-1 font-semibold">'+esc(x.i.location||x.rep?.data?.rLocation||"Location not provided")+'</div><div class="text-xs text-slate-500 mt-1">'+esc(completedReportDate(x))+' · '+esc(x.i.type||x.rep?.data?.rCallType||"Incident")+(allReports.length>1?' · '+allReports.length+' saved report records':'')+'</div></div><div class="flex flex-wrap gap-2">'+actions+'</div></div></div>';
  }).join(""):'<div class="card p-5 text-sm text-slate-500">No reports found.</div>';
 }
@@ -2806,6 +2872,7 @@ window.jfdHandleReportAction=function(btn){
   const cad=btn?.dataset?.cad||"",reportId=btn?.dataset?.reportId||"",action=btn?.dataset?.reportAction||"";
   if(!cad||!reportId)return alert("Report identifier is missing.");
   if(action==="move_to_incident_reports")return window.jfdMoveCancelledEnRouteToIncidentReports(btn);
+  if(action==="submit_cancelled_neris")return window.adminSubmitCancelledEnRoute(btn);
   if(action==="open")return window.generateIncidentPdf(cad,reportId);
   if(action==="download")return window.downloadIncidentPdf(cad,reportId);
   if(action==="email")return window.emailIncidentPdf(cad,reportId);
@@ -2986,6 +3053,8 @@ function buildNerisPayload(data){
     }
   };
   if(point){payload.base.point=point;payload.dispatch.point=point;}
+  const incidentClear=nerisIso(data.rIncidentClear,null);
+  if(incidentClear)payload.dispatch.time_incident_clear=incidentClear;
   if(String(data.rNarrative||"").trim())payload.base.outcome_narrative=String(data.rNarrative).trim();
 
   const structureIncident=incidentTypes.some(x=>/STRUCTURE_FIRE|STRUCTURAL_INVOLVEMENT|ROOM_AND_CONTENTS_FIRE|CONFINED_COOKING_APPLIANCE_FIRE|CHIMNEY_FIRE/.test(String(x)));
@@ -3484,20 +3553,21 @@ async function loadIncidents(){
   list.innerHTML=recentIncidents.map(i=>{
     const d=details.find(x=>Number(x.incident_id)===Number(i.incident_id)||x.cad===i.cad)||{};
     const reports=Array.isArray(i.reports)?i.reports:[];
-    const reportCount=reports.filter(x=>x?.report_type!=="cancelled_en_route").length;
+    const reportCount=reports.length;
     const draftReports=reports.filter(x=>String(x?.status||"draft")==="draft"&&x?.report_type!=="cancelled_en_route");
     const incidentStatus=String(d.status||"");
     const hasUnfinishedReports=draftReports.length>0;
-    const locked=!hasUnfinishedReports&&["awaiting_neris","complete"].includes(incidentStatus);
-    const cancelledEnRoute=reports.some(x=>x?.report_type==="cancelled_en_route");
+    const cancelledEnRoute=reports.some(x=>x?.report_type==="cancelled_en_route"&&["complete","completed","submitted_to_neris"].includes(String(x?.status||"")));
     const submittedReports=reports.filter(x=>x?.status==="submitted_to_neris").length;
     const removedFromNerisReports=reports.some(x=>x?.status==="neris_deleted");
-    const lockedByCompletedReport=submittedReports>0||removedFromNerisReports||incidentStatus==="submitted";
-    const status=lockedByCompletedReport?(hasUnfinishedReports?"completed · "+draftReports.length+" draft"+(draftReports.length===1?"":"s"):(removedFromNerisReports?"removed from NERIS": "submitted to NERIS")):(hasUnfinishedReports?"draft":(locked?"finished":(cancelledEnRoute?"cancelled en route":(reportCount?"draft":"received"))));
+    const finishedNonCancellationReports=reports.some(x=>x?.report_type!=="cancelled_en_route"&&["complete","completed","ready_for_neris","submitted_to_neris","neris_deleted"].includes(String(x?.status||"")));
+    const locked=!hasUnfinishedReports&&(["awaiting_neris","complete"].includes(incidentStatus)||cancelledEnRoute||finishedNonCancellationReports);
+    const lockedByCompletedReport=submittedReports>0||removedFromNerisReports||incidentStatus==="submitted"||finishedNonCancellationReports;
+    const status=hasUnfinishedReports?(lockedByCompletedReport?"completed · "+draftReports.length+" draft"+(draftReports.length===1?"":"s"):"draft"):(submittedReports>0?"submitted to NERIS":removedFromNerisReports?"removed from NERIS":cancelledEnRoute?"cancelled en route":finishedNonCancellationReports||locked?"finished":(reportCount?"draft":"received"));
     const statusClass=locked?"bg-red-100 text-red-800":submittedReports?"bg-emerald-100 text-emerald-800":hasUnfinishedReports?"bg-amber-100 text-amber-800":"bg-emerald-100 text-emerald-800";
     const narrative=(d.narrative||"").replace(/(^|\\n)DATE:\\s*[^\\n]*(\\n|$)/i,"$1").replace(/(^|\\n)TIME:\\s*[^\\n]*(\\n|$)/i,"$1").trim();
      const alertLocation=i.active911_raw?.alert?.normalized_message||{};const detailAddress=String(alertLocation.details||"").match(/\b\d{1,6}\s+[A-Za-z0-9.'-]+(?:\s+[A-Za-z0-9.'-]+){0,5}\s+(?:Road|Rd|Street|St|Avenue|Ave|Drive|Dr|Lane|Ln|Boulevard|Blvd|Highway|Hwy|Court|Ct|Circle|Cir|Way|Trail|Trl|Parkway|Pkwy)\b/i)?.[0]||"";const navLocation=[alertLocation.map_address,alertLocation.address,detailAddress,alertLocation.cross_street,i.location].map(v=>String(v||"").trim()).find(Boolean)||"";
-    const reportButton=(locked||lockedByCompletedReport)&&!hasUnfinishedReports?"":draftReports.length?'<button type="button" class="scene-action scene-primary px-3 py-2 rounded-lg text-sm font-bold" onclick="openIncidentDrafts('+JSON.stringify(d.incident_id||"")+')">Open Drafts</button>':'<button type="button" class="scene-action scene-primary px-3 py-2 rounded-lg text-sm font-bold" onclick="createIncidentReport('+JSON.stringify(d.incident_id||"")+')">Create Report</button>';
+    const reportButton=draftReports.length?'<button type="button" class="scene-action scene-primary px-3 py-2 rounded-lg text-sm font-bold" onclick="openIncidentDrafts('+JSON.stringify(d.incident_id||"")+')">Open Drafts</button>':(cancelledEnRoute||finishedNonCancellationReports||(locked||lockedByCompletedReport)?"":'<button type="button" class="scene-action scene-primary px-3 py-2 rounded-lg text-sm font-bold" onclick="createIncidentReport('+JSON.stringify(d.incident_id||"")+')">Create Report</button>');
     return '<article class="scene-card" data-incident-id="'+esc(d.incident_id||"")+'" data-cad="'+esc(i.cad||"")+'" data-location="'+esc(i.location||"")+'" data-nav-location="'+esc(navLocation)+'" data-lat="'+esc(i.latitude??"")+'" data-lng="'+esc(i.longitude??"")+'"><div class="scene-head"><div class="flex flex-wrap justify-between items-start gap-3"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2"><h3 class="font-black text-lg leading-tight">'+esc(i.type||"Incident")+'</h3><span class="scene-status font-bold px-2 py-1 rounded '+statusClass+'">'+esc(status.replaceAll("_"," "))+'</span></div><p class="scene-location mt-2">'+esc(i.location||"Location not provided")+'</p><p class="scene-cad text-slate-500 mt-1">CAD '+esc(i.cad||"")+'</p></div><div class="text-right shrink-0"><div class="text-sm font-bold">'+esc(incidentDate(i.dispatch_time))+'</div><div class="text-xs text-slate-500">'+esc(incidentTime(i.dispatch_time))+'</div></div></div><div class="scene-meta"><div><b>Call Type</b><span>'+esc(d.call_type||i.type||"—")+'</span></div><div><b>Reports</b><span>'+esc(reportCount)+'</span></div></div><div class="scene-actions">'+reportButton+'<button type="button" class="scene-action scene-secondary px-3 py-2 rounded-lg text-sm font-bold" onclick="mapIncident('+JSON.stringify(d.incident_id||"")+')">Map / Navigate</button></div></div>'+(narrative?'<div class="scene-narrative"><div class="text-xs font-black uppercase tracking-wide text-slate-500 mb-1">Scene / Incident Notes</div>'+esc(narrative)+'</div>':"")+'</article>';
   }).join("");
 }

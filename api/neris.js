@@ -249,12 +249,18 @@ export default async function handler(req, res) {
       incidentRow = (await verify.json() || [])[0];
       const report = (incidentRow?.reports || []).find(x => String(x?.report_id || "") === String(body.report_id));
       const isPcr = String(report?.report_type || "").startsWith("pcr_");
+      const isCancelledEnRoute = report?.report_type === "cancelled_en_route";
       const pcrPrimaryType = String(report?.data?.rPrimaryIncidentType || (Array.isArray(report?.data?.incident_types) ? report.data.incident_types[0] : "") || "");
       const isMedicalPcr = isPcr && pcrPrimaryType.startsWith("MEDICAL|");
-      if (!report || report.status !== "ready_for_neris" || (isPcr && !isMedicalPcr)) {
+      const eligibleStatus = isCancelledEnRoute
+        ? ["complete", "completed"].includes(String(report?.status || ""))
+        : report?.status === "ready_for_neris";
+      if (!report || !eligibleStatus || (isPcr && !isMedicalPcr)) {
         throw new Error(isPcr && !isMedicalPcr
           ? "This Patient Care Report is not classified as a medical incident. It is for department records only and cannot be submitted to NERIS."
-          : "Only a finished NERIS-eligible report awaiting review can be submitted by this account.");
+          : isCancelledEnRoute
+            ? "Only a completed Cancelled En Route record can be submitted to NERIS."
+            : "Only a finished NERIS-eligible report awaiting review can be submitted by this account.");
       }
       const detailsResponse = await fetch(SUPABASE_URL + "/rest/v1/incident_details?select=incident_id&cad=eq." + encodeURIComponent(body.cad), { headers:access.headers });
       if (!detailsResponse.ok) throw new Error("Unable to verify the incident detail record.");
