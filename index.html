@@ -3006,7 +3006,8 @@ function buildNerisPayload(data){
   }
 
   const patients=Array.isArray(data.patients)?data.patients:[];
-  if(patients.length){
+  const medicalIncident=incidentTypes.some(x=>String(x).toUpperCase()==="MEDICAL"||String(x).toUpperCase().startsWith("MEDICAL|"));
+  if(patients.length&&medicalIncident){
     const careMap={"Evaluated and cared for":"PATIENT_EVALUATED_CARE_PROVIDED","Evaluated and refused care":"PATIENT_EVALUATED_REFUSED_CARE","Evaluated, no care required":"PATIENT_EVALUATED_NO_CARE_REQUIRED","Refused evaluation/care":"PATIENT_REFUSED_EVALUATION_CARE","Support services provided":"PATIENT_SUPPORT_SERVICES_PROVIDED","DOA":"PATIENT_DEAD_ON_ARRIVAL"};
     const statusMap={Improved:"IMPROVED",Unchanged:"UNCHANGED","Remained the Same":"UNCHANGED",Worsened:"WORSE",Worse:"WORSE"};
     const transportMap={"Transport by EMS Unit":"TRANSPORT_BY_EMS_UNIT","Transport by Other Agency":"OTHER_AGENCY_TRANSPORT","Patient Refused Transport":"PATIENT_REFUSED_TRANSPORT","Non-Patient Transport":"NONPATIENT_TRANSPORT","No Transport":"NO_TRANSPORT","Transported":"OTHER_AGENCY_TRANSPORT","Private Ambulance":"OTHER_AGENCY_TRANSPORT","Not Transported":"NO_TRANSPORT","Refused Treatment":"PATIENT_REFUSED_TRANSPORT","Refused Transport":"PATIENT_REFUSED_TRANSPORT","Refused Treatment/Transport":"PATIENT_REFUSED_TRANSPORT"};
