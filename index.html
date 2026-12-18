@@ -4211,6 +4211,8 @@ window.rmsBoot();
 
 <script id="jfdPermanentSandboxReportBridge">
 window.jfdSandboxIncidentContext=function(){const m=document.getElementById("reportModal"),standalone=m?.dataset.standalone==="1",cad=String(m?.dataset.cad||((standalone&&m?.dataset.reportId)||""));return {cad,incidentId:Number(m?.dataset.incidentId||0)||null,reportId:String(m?.dataset.reportId||(standalone?cad:"")),standalone};};
+const jfdSandboxFrameForBridge=document.getElementById("jfdPermanentSandboxFrame");
+jfdSandboxFrameForBridge?.addEventListener("load",()=>{delete jfdSandboxFrameForBridge.dataset.jfdSandboxReady;},true);
 window.addEventListener("message",function(ev){
  if(ev.origin!==location.origin||!ev.data)return;
  const frame=document.getElementById("jfdPermanentSandboxFrame");
