@@ -93,7 +93,11 @@ begin
           'status', 'submitted_to_neris',
           'neris', coalesce(p_neris, '{}'::jsonb),
           'updated_at', pg_catalog.now()
-        )
+        ) || case
+          when v_report_type = 'cancelled_en_route'
+            then pg_catalog.jsonb_build_object('moved_to_incident_reports', true)
+          else '{}'::jsonb
+        end
       else x.value
     end
     order by x.ordinality
