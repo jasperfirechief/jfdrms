@@ -457,7 +457,10 @@ function validate(){
  if(actionData.action_selection_incomplete?.length)e.push('Complete the required NERIS action details: '+actionData.action_selection_incomplete.join(', ')+'.');
  const noEmergencyOrCancelled=(actionData.no_action_taken===true&&['NO_INCIDENT_FOUND','CANCELLED'].includes(String(actionData.rNoActionReason||'').trim().toUpperCase()))||!!String($('cancelled')?.value||'').trim()||(apparatus.length>0&&apparatus.every(a=>!!String(a.cancelled||'').trim()));
  if($('call').value==='MVA'&&!vehicles.length&&!noEmergencyOrCancelled)e.push('MVA requires at least one vehicle unless no incident was found or the response was cancelled.');
- if(mutualAid.fd.length+mutualAid.nonfd.length>3)e.pushasync function refreshCancelledEnRouteRoster(dispatchOverride,preserveSelection=true){
+ if(mutualAid.fd.length+mutualAid.nonfd.length>3)e.push('No more than three mutual-aid agencies may be documented.');
+ return e;
+}
+async function refreshCancelledEnRouteRoster(dispatchOverride,preserveSelection=true){
  const previous=preserveSelection?new Set([...document.querySelectorAll("#cancelledEnRouteApparatus [data-cancel-unit]:checked")].map(el=>String(el.dataset.cancelUnit))):new Set();
  $("cancelledEnRouteApparatus").innerHTML='<span class="hint">Refreshing the exact incident-date and shift roster…</span>';
  try{
@@ -501,7 +504,6 @@ async function openCancelledEnRoute(){
  $("cancelledEnRouteReason").value="";
  modal.classList.add("show");
  await refreshCancelledEnRouteRoster(call,true);
-}tus are assigned on the exact incident-date and shift roster.")+'</span>';
 }
 function closeCancelledEnRoute(){ $("cancelledEnRouteModal")?.classList.remove("show"); }
 async function verifyCancelledEnRoute(){
