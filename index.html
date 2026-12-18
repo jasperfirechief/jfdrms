@@ -4221,8 +4221,11 @@ window.addEventListener("message",function(ev){
 async function jfdSendSandboxInit(frame,payload){
  if(frame.dataset.jfdSandboxReady!=="1"){
   await new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>{frame.__jfdSandboxReadyResolve=null;reject(new Error("The embedded report form did not confirm that it was ready to receive incident and staffing data. Reopen the report; no report data was changed."));},10000);
-   frame.__jfdSandboxReadyResolve=()=>{clearTimeout(timer);frame.__jfdSandboxReadyResolve=null;resolve();};
+   let finished=false,tries=0;
+   const finish=(error)=>{if(finished)return;finished=true;clearTimeout(timer);frame.__jfdSandboxReadyResolve=null;if(error)reject(error);else resolve();};
+   const ping=()=>{if(finished)return;tries++;try{frame.contentWindow?.postMessage({type:"JFD_RMS_PING"},location.origin);}catch(e){}if(tries<40)timer=setTimeout(ping,250);else finish(new Error("The embedded report form did not become ready. No report data was changed."));};
+   let timer=setTimeout(ping,0);
+   frame.__jfdSandboxReadyResolve=()=>finish();
   });
  }
  window.jfdSandboxInitSequence=(window.jfdSandboxInitSequence||0)+1;
@@ -4260,27 +4263,30 @@ window.jfdLoadSandboxReport=async function(){
  }
  if(prior&&!prior.data?.sandboxRecord)throw new Error("This saved report uses the legacy format and cannot be loaded into the redesigned form. No report data was changed.");
  const saved=prior?.data?.sandboxRecord||null;
- const dispatchFull=String(incident.dispatch_time||"");
+ const dispatchFull=String(incident.dispatch_time||"").trim();
  const dispatchParts=jfdSplitCentralDateTime(dispatchFull);
- const incidentDate=dispatchParts.date||saved?.incident?.date||new Date().toLocaleDateString("en-CA",{timeZone:JFD_TIME_ZONE});
- const dispatchClock=dispatchParts.time||jfdExtractClock(dispatchFull)||jfdExtractClock(saved?.times?.dispatch)||"";
+ if(!dispatchFull||!/^\\d{4}-\\d{2}-\\d{2}$/.test(dispatchParts.date)||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(dispatchParts.time||""))throw new Error("This incident has no valid dispatch date and time. The report cannot select a staffing roster without the actual dispatch timestamp. No report data was changed.");
+ const incidentDate=dispatchParts.date;
+ const dispatchClock=dispatchParts.time;
  let staffingDate=incidentDate;
- if(dispatchClock&&dispatchClock<"07:00"){
+ if(dispatchClock<"07:00"){
   const priorDate=new Date(incidentDate+"T12:00:00Z");
   priorDate.setUTCDate(priorDate.getUTCDate()-1);
   staffingDate=priorDate.toISOString().slice(0,10);
  }
  const shift=staffShiftForDate(staffingDate);
+ if(!["A","B","C"].includes(String(shift||"").toUpperCase()))throw new Error("The staffing shift for "+staffingDate+" could not be determined. No roster was selected.");
  let allApparatus=[],personnel=[],staffedUnits=[];
  const [ar,pr]=await Promise.all([
   db.from("apparatus").select("apparatus_id,unit_number,apparatus_type,active").eq("active",true).order("unit_number"),
   (jfdCanViewTestAccounts()?db.from("personnel").select("id,first_name,last_name,shift,active").eq("active",true).order("last_name").order("first_name"):db.from("personnel").select("id,first_name,last_name,shift,active").eq("active",true).not("email","in",'("ff@test.com","officer@test.com")').order("last_name").order("first_name"))
  ]);
  if(ar.error)throw new Error("Unable to load department apparatus for report: "+ar.error.message);else allApparatus=ar.data||[];if(!allApparatus.length)throw new Error("No active department apparatus were returned for this report. The apparatus selector was not loaded; reload the report or contact an RMS administrator.");
- if(pr.error)console.warn("Unable to load department personnel for report",pr.error);else personnel=pr.data||[];
+ if(pr.error)throw new Error("Unable to load department personnel for the incident roster: "+pr.error.message);else personnel=pr.data||[];
  const sr=await db.from("daily_staffing").select("staffing_id").eq("staffing_date",staffingDate).eq("shift",shift).maybeSingle();
- if(sr.error)console.warn("Unable to load dispatch-shift staffing for incident",sr.error);
- else if(sr.data){
+ if(sr.error)throw new Error("Unable to identify the exact "+staffingDate+" "+shift+" Shift roster: "+sr.error.message);
+ if(!sr.data)throw new Error("No staffing roster exists for the incident's exact shift: "+staffingDate+" "+shift+". The RMS will not substitute another date or shift.");
+ {
   const [rows,st]=await Promise.all([
    db.from("daily_app_assignments").select("assignment_id,station_id,apparatus_id").eq("staffing_id",sr.data.staffing_id),
    db.from("stations").select("station_id,station_name")
