@@ -4265,7 +4265,7 @@ window.jfdLoadSandboxReport=async function(){
  const saved=prior?.data?.sandboxRecord||null;
  const dispatchFull=String(incident.dispatch_time||"").trim();
  const dispatchParts=jfdSplitCentralDateTime(dispatchFull);
- if(!dispatchFull||!/^\\d{4}-\\d{2}-\\d{2}$/.test(dispatchParts.date)||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(dispatchParts.time||""))throw new Error("This incident has no valid dispatch date and time. The report cannot select a staffing roster without the actual dispatch timestamp. No report data was changed.");
+ if(!dispatchFull||!/^\d{4}-\d{2}-\d{2}$/.test(dispatchParts.date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(dispatchParts.time||""))throw new Error("This incident has no valid dispatch date and time. The report cannot select a staffing roster without the actual dispatch timestamp. No report data was changed.");
  const incidentDate=dispatchParts.date;
  const dispatchClock=dispatchParts.time;
  let staffingDate=incidentDate;
