@@ -1934,8 +1934,14 @@ function jfdBeginReportEditSession(cad,reportId,original,standalone=false){windo
 async function saveAndCloseReport(kind){
  try{
   const child=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow;
-  if(kind==="general"&&typeof child?.jfdSandboxStopAutosaves==="function")await child.jfdSandboxStopAutosaves(true);
-  else if(kind)await saveReportDraft(kind,true);
+  if(kind==="general"){
+   if(typeof child?.jfdSandboxStopAutosaves!=="function"||typeof child?.jfdSandboxCollectRecord!=="function")throw new Error("The report form is still loading. Nothing was closed or discarded; wait for the form to finish loading and try again.");
+   await child.jfdSandboxStopAutosaves(true);
+  }else if(kind){
+   await saveReportDraft(kind,true);
+  }else{
+   throw new Error("No report form is active. Select or open a report before using Save & Close.");
+  }
   closeReportModal();
   if(typeof loadIncidents==="function"){try{await loadIncidents()}catch(refreshError){console.warn("Incident refresh after closing report failed",refreshError)}}
  }catch(e){alert("The report could not be saved, so it remains open. "+(e?.message||String(e)));}
