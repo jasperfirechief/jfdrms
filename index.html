@@ -1340,7 +1340,8 @@ window.adminSubmitCancelledEnRoute=async function(btn){
       [/^(GAS ALARM)$/,"PUBSERV|ALARMS_NONMED|GAS_ALARM"],
       [/^(RESP DISTRESS DIFF BREATHING|RESPIRATORY DISTRESS|DIFFICULTY BREATHING|BREATHING PROBLEMS|SHORTNESS OF BREATH)$/,"MEDICAL|ILLNESS|BREATHING_PROBLEMS"]
     ];
-    const mapped=typeMap.find(([pattern])=>pattern.test(normalized))?.[1];
+    const selectedPrimary=String(c.primaryIncidentType||"").trim();
+    const mapped=selectedPrimary||typeMap.find(([pattern])=>pattern.test(normalized))?.[1];
     if(!mapped)throw new Error("The saved call type (“"+(rawType||"blank")+"”) does not have a verified NERIS incident-type mapping yet. No submission was sent.");
     const details=await db.from("incident_details").select("*").eq("cad",cad).maybeSingle();
     if(details.error)throw new Error(details.error.message);
@@ -4535,6 +4536,37 @@ saveReportDraft=async function(kind,silent=false){
  if(usesSandbox)return jfdSaveReportDraftUnlocked(kind,silent);
  return window.jfdSandboxQueueTask(()=>jfdSaveReportDraftUnlocked(kind,silent));
 };
+window.jfdRefreshCancelledEnRouteRoster=async function(){
+ const ctx=window.jfdSandboxIncidentContext(),cad=String(ctx.cad||"").trim();
+ if(!cad)throw new Error("The incident CAD number is missing.");
+ const incidentResult=await db.from("incidents").select("dispatch_time").eq("cad",cad).maybeSingle();
+ if(incidentResult.error)throw new Error(incidentResult.error.message);
+ if(!incidentResult.data?.dispatch_time)throw new Error("The incident dispatch date and time are missing; the exact shift roster cannot be determined.");
+ const parts=jfdSplitCentralDateTime(incidentResult.data.dispatch_time);
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(parts.date||"")||!/^([01]\d|2[0-3]):[0-5]\d$/.test(parts.time||""))throw new Error("The incident dispatch date and time are invalid; the exact shift roster cannot be determined.");
+ let staffingDate=parts.date;
+ if(parts.time<"07:00"){const prior=new Date(staffingDate+"T12:00:00Z");prior.setUTCDate(prior.getUTCDate()-1);staffingDate=prior.toISOString().slice(0,10);}
+ const shift=staffShiftForDate(staffingDate);
+ const [staffingResult,apparatusResult,stationResult]=await Promise.all([
+  db.from("daily_staffing").select("staffing_id").eq("staffing_date",staffingDate).eq("shift",shift).maybeSingle(),
+  db.from("apparatus").select("apparatus_id,unit_number,apparatus_type,active").order("unit_number"),
+  db.from("stations").select("station_id,station_name")
+ ]);
+ if(staffingResult.error)throw new Error("Could not read the exact "+staffingDate+" "+shift+" Shift roster: "+staffingResult.error.message);
+ if(apparatusResult.error)throw new Error("Could not load department apparatus: "+apparatusResult.error.message);
+ if(stationResult.error)throw new Error("Could not load station names: "+stationResult.error.message);
+ if(!staffingResult.data)return {staffedUnits:[],staffingDate,shift,rosterWarning:"No staffing roster exists for the incident's exact shift: "+staffingDate+" "+shift+"."};
+ const assignmentsResult=await db.from("daily_app_assignments").select("assignment_id,station_id,apparatus_id,daily_personnel_assignments(personnel_id,assignment_role,personnel(id,first_name,last_name,role,shift))").eq("staffing_id",staffingResult.data.staffing_id);
+ if(assignmentsResult.error)throw new Error("Could not load apparatus assignments for the exact shift: "+assignmentsResult.error.message);
+ const apparatusById=new Map((apparatusResult.data||[]).map(a=>[String(a.apparatus_id),a]));
+ const stationNames=new Map((stationResult.data||[]).map(x=>[String(x.station_id),x.station_name]));
+ const staffedUnits=(assignmentsResult.data||[]).map(row=>{
+  const ap=apparatusById.get(String(row.apparatus_id));if(!ap)return null;
+  const crew=(Array.isArray(row.daily_personnel_assignments)?row.daily_personnel_assignments:[]).filter(x=>x.personnel_id&&x.personnel?.role!=="clerk").map(x=>({personnel_id:x.personnel_id,name:[x.personnel?.first_name,x.personnel?.last_name].filter(Boolean).join(" "),role:String(x.assignment_role||"firefighter").toLowerCase()}));
+  return {apparatus_id:ap.apparatus_id,unit_number:ap.unit_number,name:ap.unit_number,apparatus_type:ap.apparatus_type||"",station_id:row.station_id,station_name:stationNames.get(String(row.station_id))||"",assignment_id:row.assignment_id,additional:false,crew,officer:crew.find(x=>x.role==="officer")?.name||"",driver:crew.find(x=>x.role==="driver")?.name||""};
+ }).filter(Boolean);
+ return {staffedUnits,staffingDate,shift,rosterWarning:staffedUnits.length?"":"No apparatus are assigned on the exact "+staffingDate+" "+shift+" Shift roster."};
+};
 window.jfdCancelEnRoute=async function(payload){
  const ctx=window.jfdSandboxIncidentContext(),cad=String(ctx.cad||payload?.cad||"").trim(),incidentId=Number(ctx.incidentId||0);
  if(!cad||!incidentId)throw new Error("The incident record is missing. Close this form and reopen the incident.");
@@ -4543,6 +4575,7 @@ window.jfdCancelEnRoute=async function(payload){
  if(!validTime(dispatch)||!validTime(cancelled))throw new Error("Call and cancelled times must use 24-hour HH:MM format.");
  if(mins(cancelled)<mins(dispatch))throw new Error("Cancelled time must be the same as or later than dispatch time.");
  if(!reason)throw new Error("Cancellation reason is required.");
+ if(!String(payload?.primaryIncidentType||"").trim())throw new Error("Select a Primary Incident Type from the NERIS choices.");
  if(!Array.isArray(payload.apparatus)||!payload.apparatus.length)throw new Error("Select at least one assigned apparatus.");
  const ir=await db.from("incidents").select("reports,dispatch_time,location").eq("cad",cad).maybeSingle();
  if(ir.error)throw new Error(ir.error.message);if(!ir.data)throw new Error("Incident not found.");
@@ -4554,7 +4587,7 @@ window.jfdCancelEnRoute=async function(payload){
  const scheduleDate=Number(dispatch.slice(0,2))<7?(()=>{const d=new Date(shiftDate+"T12:00:00Z");d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);})():shiftDate;
  const scheduledShift=staffShiftForDate(scheduleDate);
  const verifiedByName=[profile?.first_name,profile?.last_name].filter(Boolean).join(" ").trim();if(!verifiedByName)throw new Error("Your employee name is missing from your RMS profile. Contact an administrator before saving this verification.");
- const data={cancelledEnRoute:{date:shiftDate,shift:scheduledShift,callType:payload.callType||"",incidentType:payload.incidentType||"",location:payload.location||ir.data.location||"",dispatchTime:dispatch,cancelledTime:cancelled,apparatus:payload.apparatus,reason,verifiedAt:now,verifiedBy:verifiedByName,verifiedById:(me?.id||null),verifiedByName}};
+ const data={cancelledEnRoute:{date:shiftDate,shift:scheduledShift,callType:payload.callType||"",incidentType:payload.incidentType||"",primaryIncidentType:payload.primaryIncidentType||"",location:payload.location||ir.data.location||"",dispatchTime:dispatch,cancelledTime:cancelled,apparatus:payload.apparatus,reason,verifiedAt:now,verifiedBy:verifiedByName,verifiedById:(me?.id||null),verifiedByName}};
  const report={report_id:reportId,report_type:"cancelled_en_route",status:"complete",data,created_at:now,updated_at:now,finished_at:now,created_by:me?.id||null};
  const reports=Array.isArray(ir.data.reports)?ir.data.reports.slice():[];
  if(reports.some(x=>x?.report_type==="cancelled_en_route"))throw new Error("A Cancelled En Route record already exists for this incident.");
