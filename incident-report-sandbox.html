@@ -506,7 +506,7 @@ async function openCancelledEnRoute(){
  $("cancelledEnRouteReason").value="";
  modal.classList.add("show");
  const roster=await refreshCancelledEnRouteRoster(call,false);
- if(!String(dispatchInput?.value||"").trim()&&/^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(roster?.dispatchTime||"").slice(0,5)))dispatchInput.value=String(roster.dispatchTime).slice(0,5);
+ if(!String(dispatchInput?.value||"").trim()&&/^([01]\d|2[0-3]):[0-5]\d$/.test(String(roster?.dispatchTime||"").slice(0,5)))dispatchInput.value=String(roster.dispatchTime).slice(0,5);
 }
 function closeCancelledEnRoute(){ $("cancelledEnRouteModal")?.classList.remove("show"); }
 async function verifyCancelledEnRoute(){
