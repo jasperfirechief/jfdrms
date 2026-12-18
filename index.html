@@ -4247,6 +4247,9 @@ async function jfdSendSandboxInit(frame,payload){
    const result=await ack;
    if(String(result.initId||"")!==initId)throw new Error("The report form acknowledged a different initialization request.");
    if(result.error)throw new Error("The embedded report form failed during initialization: "+String(result.error));
+   const expectedApparatus=Array.isArray(payload.staffing?.allApparatus)?payload.staffing.allApparatus.length:0;
+   const expectedStaffed=Array.isArray(payload.staffing?.staffedUnits)?payload.staffing.staffedUnits.length:0;
+   if(Number(result.counts?.apparatus)!==expectedApparatus||Number(result.counts?.staffed)!==expectedStaffed)throw new Error("The report form did not receive the apparatus roster correctly (inventory "+Number(result.counts?.apparatus||0)+"/"+expectedApparatus+", staffed "+Number(result.counts?.staffed||0)+"/"+expectedStaffed+"). No report data was changed.");
    return result;
   }catch(error){lastError=error;if(attempt===0)continue;}
  }
@@ -4295,7 +4298,14 @@ window.jfdLoadSandboxReport=async function(){
    (jfdCanViewTestAccounts()?db.from("personnel").select("id,first_name,last_name,shift,active").eq("active",true).order("last_name").order("first_name"):db.from("personnel").select("id,first_name,last_name,shift,active").eq("active",true).not("email","in",'("ff@test.com","officer@test.com")').order("last_name").order("first_name"))
   ]);
   if(ar.error)rosterWarning=(rosterWarning?rosterWarning+" ":"")+"Department apparatus could not be loaded: "+ar.error.message;
-  else{allApparatus=ar.data||[];if(!allApparatus.length)rosterWarning=(rosterWarning?rosterWarning+" ":"")+"No active department apparatus were found.";}
+  else{
+   allApparatus=ar.data||[];
+   if(!allApparatus.length&&Array.isArray(apparatus)&&apparatus.length){
+    allApparatus=apparatus.filter(x=>x&&x.active!==false).map(x=>({apparatus_id:x.apparatus_id,unit_number:x.unit_number,apparatus_type:x.apparatus_type||"",active:true}));
+    if(allApparatus.length)rosterWarning=(rosterWarning?rosterWarning+" ":"")+"Using the already-loaded active department apparatus inventory because the fresh report lookup returned no rows.";
+   }
+   if(!allApparatus.length)rosterWarning=(rosterWarning?rosterWarning+" ":"")+"No active department apparatus were found.";
+  }
   if(pr.error)rosterWarning=(rosterWarning?rosterWarning+" ":"")+"Department personnel could not be loaded: "+pr.error.message;else personnel=pr.data||[];
   if(validDispatch&&shift){
    const sr=await db.from("daily_staffing").select("staffing_id").eq("staffing_date",staffingDate).eq("shift",shift).maybeSingle();
