@@ -465,10 +465,11 @@ async function openCancelledEnRoute(){
  if(!modal)return;
  $("cancelledCallTime").value=call;
  const primary=$("cancelledPrimaryIncidentType"),current=$("type");
+ if(primary){primary.value="";delete primary.dataset.comboValue;}
  if(primary&&current){
   const raw=String(current.value||"").trim();
   const match=comboOptions(primary).find(o=>String(o.value)===String(comboValue(current)||raw)||o.label.toLowerCase()===raw.toLowerCase()||String(o.value).toLowerCase()===raw.toLowerCase());
-  if(match)comboSet(primary,match.value,match.label);else{primary.value=raw;delete primary.dataset.comboValue;}
+  if(match)comboSet(primary,match.value,match.label);else if(raw)primary.value=raw;
  }
  const now=new Date(),hh=String(now.getHours()).padStart(2,"0"),mm=String(now.getMinutes()).padStart(2,"0");
  $("cancelledEnRouteTime").value=hh+":"+mm;
@@ -476,14 +477,16 @@ async function openCancelledEnRoute(){
  $("cancelledEnRouteApparatus").innerHTML='<span class="hint">Refreshing the exact incident-date and shift roster…</span>';
  modal.classList.add("show");
  try{
-  if(new URLSearchParams(location.search).get("embedded")==="1"&&parent!==window&&typeof parent.jfdRefreshCancelledEnRouteRoster==="function"){
+  if(new URLSearchParams(location.search).get("embedded")==="1"&&parent!==window){
+   staffedApparatusCatalog.splice(0,staffedApparatusCatalog.length);
+   if(typeof parent.jfdRefreshCancelledEnRouteRoster!=="function")throw new Error("The RMS roster refresh service is unavailable.");
    const fresh=await parent.jfdRefreshCancelledEnRouteRoster();
-   if(fresh&&Array.isArray(fresh.staffedUnits)){
-    staffedApparatusCatalog.splice(0,staffedApparatusCatalog.length,...fresh.staffedUnits);
-    staffingRosterWarning=String(fresh.rosterWarning||"");
-   }
+   if(!fresh||!Array.isArray(fresh.staffedUnits))throw new Error("The RMS did not return the exact shift roster.");
+   staffedApparatusCatalog.splice(0,staffedApparatusCatalog.length,...fresh.staffedUnits);
+   staffingRosterWarning=String(fresh.rosterWarning||"");
   }
  }catch(error){
+  staffedApparatusCatalog.splice(0,staffedApparatusCatalog.length);
   console.error("Cancelled En Route roster refresh failed:",error);
   staffingRosterWarning="The exact incident-date and shift roster could not be refreshed: "+(error?.message||String(error));
  }
