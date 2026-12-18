@@ -232,17 +232,21 @@ async function savePatient(options={}){
     if(!options.silent)alert('Unable to save this patient: '+(e?.message||String(e)||'Unknown error'));else throw e;
   }
 }
-let jfdPatientAutosaveTimer=null,jfdReportAutosaveTimer=null,jfdAutosaveBusy=false;
+let jfdPatientAutosaveTimer=null,jfdReportAutosaveTimer=null,jfdAutosaveBusy=false,jfdPatientAutosavePromise=null,jfdReportAutosavePromise=null;
 function schedulePatientAutosave(){
  clearTimeout(jfdPatientAutosaveTimer);
  if(!$('patientModal')?.classList.contains('show'))return;
  $('saveStatus').textContent='Changes pending…';
- jfdPatientAutosaveTimer=setTimeout(async()=>{
+ jfdPatientAutosaveTimer=setTimeout(()=>{
   if(jfdAutosaveBusy)return schedulePatientAutosave();
-  jfdAutosaveBusy=true;
-  try{await savePatient({keepOpen:true,silent:true});$('saveStatus').textContent='Patient changes saved · '+new Date().toLocaleTimeString();}
-  catch(e){$('saveStatus').textContent='Patient autosave failed — keep this report open and retry.';console.error('Patient autosave failed',e);}
-  finally{jfdAutosaveBusy=false;}
+  const task=(async()=>{
+   jfdAutosaveBusy=true;
+   try{await savePatient({keepOpen:true,silent:true});$('saveStatus').textContent='Patient changes saved · '+new Date().toLocaleTimeString();}
+   catch(e){$('saveStatus').textContent='Patient autosave failed — keep this report open and retry.';console.error('Patient autosave failed',e);}
+   finally{jfdAutosaveBusy=false;}
+  })();
+  jfdPatientAutosavePromise=task;
+  task.finally(()=>{if(jfdPatientAutosavePromise===task)jfdPatientAutosavePromise=null;});
  },900);
 }
 $('patientForm').addEventListener('input',()=>{togglePatientOther();schedulePatientAutosave();});
@@ -256,17 +260,30 @@ function scheduleReportAutosave(){
  clearTimeout(jfdReportAutosaveTimer);
  if($('patientModal')?.classList.contains('show'))return;
  $('saveStatus').textContent='Changes pending…';
- jfdReportAutosaveTimer=setTimeout(async()=>{
+ jfdReportAutosaveTimer=setTimeout(()=>{
   if(jfdAutosaveBusy){scheduleReportAutosave();return;}
-  jfdAutosaveBusy=true;
-  try{await parent.jfdSaveSandboxDraft(record());$('saveStatus').textContent='Report autosaved · '+new Date().toLocaleTimeString();}
-  catch(e){$('saveStatus').textContent='Autosave failed — keep this report open and retry.';console.error('Report autosave failed',e);}
-  finally{jfdAutosaveBusy=false;}
+  const task=(async()=>{
+   jfdAutosaveBusy=true;
+   try{await parent.jfdSaveSandboxDraft(record());$('saveStatus').textContent='Report autosaved · '+new Date().toLocaleTimeString();}
+   catch(e){$('saveStatus').textContent='Autosave failed — keep this report open and retry.';console.error('Report autosave failed',e);}
+   finally{jfdAutosaveBusy=false;}
+  })();
+  jfdReportAutosavePromise=task;
+  task.finally(()=>{if(jfdReportAutosavePromise===task)jfdReportAutosavePromise=null;});
  },1100);
 }
 document.addEventListener('input',e=>{if(!e.target.closest('#patientModal'))scheduleReportAutosave();});
 document.addEventListener('change',e=>{if(!e.target.closest('#patientModal'))scheduleReportAutosave();});
-
+window.jfdSandboxCancelAutosaves=function(){clearTimeout(jfdPatientAutosaveTimer);clearTimeout(jfdReportAutosaveTimer);jfdPatientAutosaveTimer=null;jfdReportAutosaveTimer=null;};
+window.jfdSandboxStopAutosaves=async function(flush=false){
+ window.jfdSandboxCancelAutosaves();
+ const pending=[jfdPatientAutosavePromise,jfdReportAutosavePromise].filter(Boolean);
+ if(pending.length)await Promise.allSettled(pending);
+ if(flush){
+  if($('patientModal')?.classList.contains('show'))await savePatient({keepOpen:true,silent:true});
+  if(parent!==window&&typeof parent.jfdSaveSandboxDraft==='function')await parent.jfdSaveSandboxDraft(record());
+ }
+};
 function getNerisActionChoices(){
  try{if(parent!==window&&Array.isArray(parent.NERIS_ACTION_TACTICS)&&parent.NERIS_ACTION_TACTICS.length)return parent.NERIS_ACTION_TACTICS;}catch{}
  return Array.isArray(NERIS_ACTION_TACTICS)?NERIS_ACTION_TACTICS:[];
