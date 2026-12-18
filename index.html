@@ -3006,7 +3006,7 @@ function buildNerisPayload(data){
   }
 
   const patients=Array.isArray(data.patients)?data.patients:[];
-  const medicalIncident=incidentTypes.some(x=>/^MEDICAL(?:\\||$)/i.test(String(x)));
+  const medicalIncident=incidentTypes.some(x=>String(x).toUpperCase()==="MEDICAL"||String(x).toUpperCase().startsWith("MEDICAL|"));
   if(patients.length&&medicalIncident){
     const careMap={"Evaluated and cared for":"PATIENT_EVALUATED_CARE_PROVIDED","Evaluated and refused care":"PATIENT_EVALUATED_REFUSED_CARE","Evaluated, no care required":"PATIENT_EVALUATED_NO_CARE_REQUIRED","Refused evaluation/care":"PATIENT_REFUSED_EVALUATION_CARE","Support services provided":"PATIENT_SUPPORT_SERVICES_PROVIDED","DOA":"PATIENT_DEAD_ON_ARRIVAL"};
     const statusMap={Improved:"IMPROVED",Unchanged:"UNCHANGED","Remained the Same":"UNCHANGED",Worsened:"WORSE",Worse:"WORSE"};
