@@ -4453,12 +4453,15 @@ window.jfdCancelEnRoute=async function(payload){
  reports.unshift(report);
  const saved=await db.from("incidents").update({reports,updated_at:now}).eq("cad",cad).select("cad").maybeSingle();
  if(saved.error)throw new Error(saved.error.message);if(!saved.data?.cad)throw new Error("Cancellation record could not be saved.");
+ const finished=await db.from("incident_details").update({status:"complete",completed_at:now,report_by:me?.id||null}).eq("incident_id",incidentId).select("incident_id").maybeSingle();
+ if(finished.error)throw new Error("The Cancelled En Route record was saved, but the incident could not be marked finished: "+finished.error.message);
+ if(!finished.data?.incident_id)throw new Error("The Cancelled En Route record was saved, but the incident finished status was not confirmed. Refresh the incident and contact an administrator.");
  const state=document.getElementById("jfdPermanentSandboxFrame")?.contentWindow?.document.getElementById("state");
- if(state)state.textContent="CANCELLED EN ROUTE · REPORT SAVED";
+ if(state)state.textContent="CANCELLED EN ROUTE · INCIDENT FINISHED";
  await loadIncidents();
  if(typeof renderNerisReviewQueue==="function"&&(profile?.app_role==="admin"))await renderNerisReviewQueue();
  closeReportModal();
- alert("Cancelled En Route report saved with its cancellation details. The incident report remains separate and is not marked finished.");
+ alert("Cancelled En Route record saved. The incident is marked finished and the cancellation record remains available separately.");
  return true;
 };
 window.jfdFinishSandboxReportUnlocked=async function(r){
