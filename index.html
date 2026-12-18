@@ -4541,10 +4541,10 @@ window.jfdRefreshCancelledEnRouteRoster=async function(options={}){
  if(!cad)throw new Error("The incident CAD number is missing.");
  const incidentResult=await db.from("incidents").select("dispatch_time").eq("cad",cad).maybeSingle();
  if(incidentResult.error)throw new Error(incidentResult.error.message);
- if(!incidentResult.data?.dispatch_time)throw new Error("The incident dispatch date and time are missing; the exact shift roster cannot be determined.");
- const parts=jfdSplitCentralDateTime(incidentResult.data.dispatch_time);
- if(!/^\d{4}-\d{2}-\d{2}$/.test(parts.date||"")||!/^([01]\d|2[0-3]):[0-5]\d$/.test(parts.time||""))throw new Error("The incident dispatch date and time are invalid; the exact shift roster cannot be determined.");
- const dispatchOverride=String(options?.dispatchTime||"").trim();
+ const dispatchOverride=String(options?.dispatchTime||"").trim(),dateOverride=String(options?.incidentDate||"").trim();
+ let parts=incidentResult.data?.dispatch_time?jfdSplitCentralDateTime(incidentResult.data.dispatch_time):null;
+ if(!parts&&/^\d{4}-\d{2}-\d{2}$/.test(dateOverride)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(dispatchOverride))parts={date:dateOverride,time:dispatchOverride};
+ if(!parts||!/^\d{4}-\d{2}-\d{2}$/.test(parts.date||"")||!/^([01]\d|2[0-3]):[0-5]\d$/.test(parts.time||""))throw new Error("The incident dispatch date and time are missing or invalid; enter a valid call / dispatch time to determine the exact shift roster.");
  if(dispatchOverride){if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(dispatchOverride))throw new Error("Enter the call / dispatch time in 24-hour HH:MM format.");parts.time=dispatchOverride;}
  let staffingDate=parts.date;
  if(parts.time<"07:00"){const prior=new Date(staffingDate+"T12:00:00Z");prior.setUTCDate(prior.getUTCDate()-1);staffingDate=prior.toISOString().slice(0,10);}
