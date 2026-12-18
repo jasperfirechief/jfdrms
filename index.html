@@ -2731,6 +2731,7 @@ function standaloneDraftRowsHtml(items){
 }
 async function openStandaloneDraft(reportId){
  try{
+  if(profile?.app_role!=="admin")throw new Error("Administrator access is required to open standalone report drafts.");
   const id=String(reportId||"").trim();if(!id)throw new Error("Standalone report number is missing.");
   const q=await db.from("standalone_reports").select("*").eq("report_id",id).maybeSingle();
   if(q.error)throw new Error(q.error.message);if(!q.data)throw new Error("Standalone draft not found.");
@@ -2741,7 +2742,7 @@ async function openStandaloneDraft(reportId){
 }
 async function renderReports(){
  if(!["admin","officer","clerk","firefighter","part_time_firefighter"].includes(String(profile?.app_role||"")))return alert("Reports are available to department personnel.");
- const list=$("reportsList");if(!list)return;list.innerHTML='<div class="card p-5 text-sm text-slate-500">Loading reports...</div>';let incidentRows=[];try{incidentRows=await fetchAllIncidentsForReports()}catch(e){list.innerHTML='<div class="card p-5 text-red-600">'+esc(e?.message||String(e))+'</div>';return;}const rows=[];(incidentRows||[]).forEach(i=>(Array.isArray(i.reports)?i.reports:[]).forEach((rep,idx)=>{if(profile?.app_role==="clerk"&&(String(rep?.report_type||"").startsWith("pcr_")||(rep?.status==="draft"&&!jfdReportNeedsNeris(rep))))return;rows.push({i,rep,idx,locked:false})}));window._jfdReportRows=rows;let standaloneDrafts=[];if(profile?.app_role!=="clerk"){const sr=await db.from("standalone_reports").select("report_id,report_type,data,status,updated_at,created_by").eq("status","draft").order("updated_at",{ascending:false});if(sr.error)console.warn("Standalone draft list could not be loaded:",sr.error.message);else standaloneDrafts=sr.data||[];}window._jfdStandaloneDrafts=standaloneDrafts;list.innerHTML=reportsHome();
+ const list=$("reportsList");if(!list)return;list.innerHTML='<div class="card p-5 text-sm text-slate-500">Loading reports...</div>';let incidentRows=[];try{incidentRows=await fetchAllIncidentsForReports()}catch(e){list.innerHTML='<div class="card p-5 text-red-600">'+esc(e?.message||String(e))+'</div>';return;}const rows=[];(incidentRows||[]).forEach(i=>(Array.isArray(i.reports)?i.reports:[]).forEach((rep,idx)=>{if(profile?.app_role==="clerk"&&(String(rep?.report_type||"").startsWith("pcr_")||(rep?.status==="draft"&&!jfdReportNeedsNeris(rep))))return;rows.push({i,rep,idx,locked:false})}));window._jfdReportRows=rows;let standaloneDrafts=[];if(profile?.app_role==="admin"){const sr=await db.from("standalone_reports").select("report_id,report_type,data,status,updated_at,created_by").eq("status","draft").order("updated_at",{ascending:false});if(sr.error)console.warn("Standalone draft list could not be loaded:",sr.error.message);else standaloneDrafts=sr.data||[];}window._jfdStandaloneDrafts=standaloneDrafts;list.innerHTML=reportsHome();
 }
 async function adminSubmitReportFromButton(btn){
   if(profile?.app_role!=="admin")return alert("Administrator access required.");
