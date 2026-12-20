@@ -422,7 +422,7 @@ async function makeSandboxIncidentPdf(incident={},report={}){
    for(const ln of lines){ensure(lh+2);safeDrawText(page,ln,{x:m+7,y:y-10,size:9,font:reg,color:ink});y-=lh;}
  }
  if(Array.isArray(d.validationAcknowledgements)&&d.validationAcknowledgements.length){section("Completion Acknowledgments");field("Required Information Acknowledged as Unavailable",d.validationAcknowledgements);}
- const completedBy=first(report.pdf_creator_name,d.rCompletedBy,report.completed_by,report.completed_by_name,d.report_completed_by,d.completedBy,d.reportCompletedBy,report.report_by);
+ const completedBy=first(fireReport?.pdf_creator_name,d.rCompletedBy,fireReport?.completed_by,fireReport?.completed_by_name,d.report_completed_by,d.completedBy,d.reportCompletedBy,fireReport?.report_by);
  if(has(completedBy)){section("Report Completion");field("Report Completed By",completedBy);}
  for(const p of pdf.getPages()){
    p.drawLine({start:{x:m,y:34},end:{x:W-m,y:34},thickness:.5,color:line});
