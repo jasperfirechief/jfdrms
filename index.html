@@ -277,6 +277,8 @@ window.rmsLoginImpl=async function(e){
 };
 const supabaseReady=ensureSupabaseClient();
 let me=null,profile=null,personnel=[],stations=[],apparatus=[],crew=[],activeTab="home",loginInProgress=false,starting=false;
+// Expose the authenticated profile to classic and dynamically-created scripts that cannot see top-level lexical bindings.
+Object.defineProperty(window,"profile",{configurable:true,enumerable:false,get:()=>profile,set:value=>{profile=value}});
 const JFD_TIME_ZONE="America/Chicago";
 const JFD_CENTRAL_PARTS=new Intl.DateTimeFormat("en-US",{timeZone:JFD_TIME_ZONE,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
 const jfdParseDateValue=v=>{if(v instanceof Date)return v;let s=String(v??"").trim();if(!s)return new Date(NaN);if(/^\d{4}-\d{2}-\d{2}\s/.test(s))s=s.replace(/\s+/,"T");s=s.replace(/([+-]\d{2})$/,"$1:00");return new Date(s)};
