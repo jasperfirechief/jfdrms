@@ -179,7 +179,16 @@
       b=await addCalendarEvent(x.member_two_regular_date,x.member_two_regular_shift,x.member_two_id,x.member_one_id,x.member_one_full_shift,x.member_one_start_time,x.member_one_end_time,"Approved shift swap · "+id);
       const u=await db.from("shift_swap_requests").update({status:"approved",reviewed_by:me.id,reviewed_at:new Date().toISOString(),approved_at:new Date().toISOString(),member_one_calendar_event_id:a,member_two_calendar_event_id:b}).eq("swap_id",id).eq("status","pending").select("swap_id").maybeSingle();
       if(u.error||!u.data?.swap_id)throw u.error||new Error("Request status was not updated.");
-      await loadRequests();await refreshPending();await refreshCalendarForSwap(x);alert("Swap approved and added to the staffing calendar.");
+      await loadRequests();await refreshPending();await refreshCalendarForSwap(x);
+      let emailNotice="";try{
+        const sessionResult=await db.auth.getSession();const accessToken=sessionResult?.data?.session?.access_token;
+        if(!accessToken)throw new Error("Your sign-in session could not be verified for email delivery.");
+        const emailResponse=await fetch("/api/shift-swap-approval-email",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+accessToken},body:JSON.stringify({swap_id:id})});
+        const emailResult=await emailResponse.json().catch(()=>({}));
+        if(!emailResponse.ok)throw new Error(emailResult.error||"Email notification could not be sent.");
+        emailNotice=emailResult.already_sent?" The Clerk notification was already sent.":" The Clerk was emailed.";
+      }catch(emailError){emailNotice=" WARNING: swap approved and calendar updated, but the Clerk email was not confirmed: "+(emailError.message||emailError);}
+      alert("Swap approved and added to the staffing calendar."+emailNotice);
     }catch(e){
       const cleanupError=await removeCalendarEvents([a,b]);
       alert("Approval was not completed. "+(cleanupError?"Calendar cleanup needs administrator attention: "+cleanupError.message+". ":"No partial calendar change was kept. ")+(e.message||e));
