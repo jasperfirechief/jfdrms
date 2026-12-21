@@ -715,10 +715,11 @@ async function proxyStaffingReadToRms(req,res,action) {
 }
 
 
+function swapDateText(value){if(!value)return "Not recorded";return new Date(String(value).slice(0,10)+"T18:00:00Z").toLocaleDateString("en-US",{timeZone:"America/Chicago",month:"long",day:"numeric",year:"numeric"});}
 async function handleShiftSwapApprovalEmail(req,res) {
   try {
     if(!SUPABASE_SERVICE_KEY||!process.env.BREVO_API_KEY||!process.env.BREVO_FROM_EMAIL)throw new Error("Email service is not configured.");
-    const token=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+    const token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
     if(!token)return res.status(401).json({error:"Sign in required."});
     const auth=await fetch(SUPABASE_URL+"/auth/v1/user",{headers:{apikey:"sb_publishable_oiWaymVcSB3UuhzNsO5kSg_ghVfnOwz",Authorization:"Bearer "+token}});
     if(!auth.ok)return res.status(401).json({error:"Invalid session."});
@@ -729,14 +730,14 @@ async function handleShiftSwapApprovalEmail(req,res) {
     const bulk=req.body?.action==="bulk_approved_shift_swap_emails";
     if(!bulk&&!/^[0-9a-f-]{36}$/i.test(requestedId))return res.status(400).json({error:"A valid swap ID is required."});
     const swaps=bulk
-      ? await supa("shift_swap_requests?select=*&status=eq.approved&approval_email_status=eq.not_sent&order=approved_at.asc")
+      ? await supa("shift_swap_requests?select=*&status=eq.approved&approval_email_status=in.(not_sent,failed)&order=approved_at.asc")
       : await supa("shift_swap_requests?select=*&swap_id=eq."+encodeURIComponent(requestedId)+"&status=eq.approved");
     if(!bulk&&!swaps?.length)return res.status(409).json({error:"The shift swap is not approved."});
     const results=[];
     for(const swap of swaps||[]){
       const swapId=String(swap.swap_id);
       if(swap.approval_email_status==="sent"){results.push({swap_id:swapId,status:"already_sent"});continue;}
-      const claimed=await supa("shift_swap_requests?swap_id=eq."+encodeURIComponent(swapId)+"&status=eq.approved&approval_email_status=eq.not_sent",{
+      const claimed=await supa("shift_swap_requests?swap_id=eq."+encodeURIComponent(swapId)+"&status=eq.approved&approval_email_status=in.(not_sent,failed)",{
         method:"PATCH",body:JSON.stringify({approval_email_status:"sending",approval_email_started_at:new Date().toISOString(),approval_email_error:null})
       });
       if(!claimed?.length){results.push({swap_id:swapId,status:"skipped",reason:"Already processing or previously attempted."});continue;}
@@ -749,17 +750,17 @@ async function handleShiftSwapApprovalEmail(req,res) {
         const body=[
           "A shift swap has been approved and added to the JFD staffing calendar.","",
           "Member 1: "+name(swap.member_one_id),
-          "Regular date / shift: "+fmtDate(swap.member_one_regular_date)+" / "+swap.member_one_regular_shift,
-          "Will cover: "+fmtDate(swap.member_two_regular_date)+" / "+swap.member_two_regular_shift,
+          "Regular date / shift: "+swapDateText(swap.member_one_regular_date)+" / "+swap.member_one_regular_shift,
+          "Will cover: "+swapDateText(swap.member_two_regular_date)+" / "+swap.member_two_regular_shift,
           "Hours: "+(Number(swap.member_one_minutes||0)/60).toFixed(2)+" hours ("+(swap.member_one_full_shift?"Full 24-hour shift":String(swap.member_one_start_time||"").slice(0,5)+"–"+String(swap.member_one_end_time||"").slice(0,5))+")","",
           "Member 2: "+name(swap.member_two_id),
-          "Regular date / shift: "+fmtDate(swap.member_two_regular_date)+" / "+swap.member_two_regular_shift,
-          "Will cover: "+fmtDate(swap.member_one_regular_date)+" / "+swap.member_one_regular_shift,
+          "Regular date / shift: "+swapDateText(swap.member_two_regular_date)+" / "+swap.member_two_regular_shift,
+          "Will cover: "+swapDateText(swap.member_one_regular_date)+" / "+swap.member_one_regular_shift,
           "Hours: "+(Number(swap.member_two_minutes||0)/60).toFixed(2)+" hours ("+(swap.member_two_full_shift?"Full 24-hour shift":String(swap.member_two_start_time||"").slice(0,5)+"–"+String(swap.member_two_end_time||"").slice(0,5))+")","",
           "Reason: "+(swap.reason||"Not provided"),
           "Approved: "+new Date(approvedAt).toLocaleString("en-US",{timeZone:"America/Chicago"}),
           "Swap ID: "+swapId
-        ].join("\\n");
+        ].join("\n");
         const response=await sendDepartmentMail({to:"fireclerk@jaspercity.com",subject,text:body});
         await supa("shift_swap_requests?swap_id=eq."+encodeURIComponent(swapId),{method:"PATCH",body:JSON.stringify({approval_email_status:"sent",approval_email_sent_at:new Date().toISOString(),approval_email_error:null})});
         results.push({swap_id:swapId,status:"sent",message_id:response?.messageId||null});
