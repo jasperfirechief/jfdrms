@@ -183,7 +183,7 @@
       let emailNotice="";try{
         const sessionResult=await db.auth.getSession();const accessToken=sessionResult?.data?.session?.access_token;
         if(!accessToken)throw new Error("Your sign-in session could not be verified for email delivery.");
-        const emailResponse=await fetch("/api/shift-swap-approval-email",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+accessToken},body:JSON.stringify({swap_id:id})});
+        const emailResponse=await fetch("https://jfdrms.vercel.app/api/shift-swap-approval-email",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+accessToken},body:JSON.stringify({swap_id:id})});
         const emailResult=await emailResponse.json().catch(()=>({}));
         if(!emailResponse.ok)throw new Error(emailResult.error||"Email notification could not be sent.");
         emailNotice=emailResult.already_sent?" The Clerk notification was already sent.":" The Clerk was emailed.";
