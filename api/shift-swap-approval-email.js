@@ -15,7 +15,7 @@ export default async function handler(req,res){
   if(req.method!=="POST"){res.setHeader("Allow","POST");return res.status(405).json({error:"Method not allowed."});}
   try{
     if(!SUPABASE_SERVICE_KEY||!process.env.BREVO_API_KEY||!process.env.BREVO_FROM_EMAIL)throw new Error("Email service is not configured.");
-    const token=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");if(!token)return res.status(401).json({error:"Sign in required."});
+    const token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");if(!token)return res.status(401).json({error:"Sign in required."});
     const auth=await fetch(SUPABASE_URL+"/auth/v1/user",{headers:{apikey:SUPABASE_ANON_KEY,Authorization:"Bearer "+token}});
     if(!auth.ok)return res.status(401).json({error:"Invalid session."});
     const user=await auth.json();const profiles=await supa("users?select=app_role,active&user_id=eq."+encodeURIComponent(user.id));
@@ -48,7 +48,7 @@ export default async function handler(req,res){
         "Reason: "+(swap.reason||"Not provided"),
         "Approved: "+new Date(approvedAt).toLocaleString("en-US",{timeZone:"America/Chicago"}),
         "Swap ID: "+swapId
-      ].join("\\n");
+      ].join("\n");
       const sent=await fetch("https://api.brevo.com/v3/smtp/email",{method:"POST",headers:{"api-key":process.env.BREVO_API_KEY,"Content-Type":"application/json","accept":"application/json"},body:JSON.stringify({sender:{email:process.env.BREVO_FROM_EMAIL,name:"Jasper Fire Department"},to:[{email:RECIPIENT}],subject,textContent:body})});
       if(!sent.ok)throw new Error("Brevo delivery failed ("+sent.status+"): "+(await sent.text()).slice(0,300));
       await supa("shift_swap_requests?swap_id=eq."+encodeURIComponent(swapId),{method:"PATCH",body:JSON.stringify({approval_email_status:"sent",approval_email_sent_at:new Date().toISOString(),approval_email_error:null})});
