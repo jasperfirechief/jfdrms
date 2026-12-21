@@ -131,7 +131,21 @@
       const history=await loadHistory(x.swap_id);
       items.push('<article class="border rounded-xl p-3"><div class="flex flex-wrap justify-between gap-2"><div><b>'+escHtml(personName(x.member_one_id))+' ↔ '+escHtml(personName(x.member_two_id))+'</b><div class="text-xs text-slate-500 mt-1">'+dateFmt(x.member_one_regular_date)+' ('+escHtml(x.member_one_regular_shift)+') ↔ '+dateFmt(x.member_two_regular_date)+' ('+escHtml(x.member_two_regular_shift)+')</div><div class="text-xs text-slate-500">Both members exchange the other member’s date · '+(Number(x.member_one_minutes)/60)+' hours each</div><div class="text-xs text-slate-600 mt-1">'+escHtml(personName(x.member_one_id))+' covers '+dateFmt(x.member_two_regular_date)+': '+escHtml(timeText(x.member_one_full_shift,x.member_one_start_time,x.member_one_end_time))+' · '+escHtml(personName(x.member_two_id))+' covers '+dateFmt(x.member_one_regular_date)+': '+escHtml(timeText(x.member_two_full_shift,x.member_two_start_time,x.member_two_end_time))+'</div></div><span class="rounded-full px-3 py-1 text-xs font-bold '+(x.status==="approved"?"bg-emerald-100 text-emerald-800":x.status==="pending"?"bg-amber-100 text-amber-800":"bg-slate-100 text-slate-700")+'">'+escHtml(x.status.toUpperCase())+'</span></div><p class="text-sm mt-2">'+escHtml(x.reason)+'</p>'+(x.review_notes?'<p class="text-xs mt-1 text-slate-600">Admin note: '+escHtml(x.review_notes)+'</p>':'')+'<p class="text-sm font-semibold mt-2">Submitted for approval by: '+escHtml(submitters[x.submitted_by]||"Officer")+'</p><p class="text-xs text-slate-500">Submitted: '+(x.submitted_at?new Date(x.submitted_at).toLocaleString():"")+'</p><div class="flex flex-wrap gap-2 mt-3">'+(canEdit?'<button data-swap-edit="'+x.swap_id+'" class="border rounded px-3 py-1 text-xs font-semibold">Edit</button>':'')+(canApprove?'<button data-swap-approve="'+x.swap_id+'" class="bg-emerald-700 text-white rounded px-3 py-1 text-xs font-bold">Approve & add to calendar</button><button data-swap-deny="'+x.swap_id+'" class="border border-red-300 text-red-700 rounded px-3 py-1 text-xs font-semibold">Deny</button>':'')+(canCancel?'<button data-swap-cancel="'+x.swap_id+'" class="border border-red-300 text-red-700 rounded px-3 py-1 text-xs font-semibold">Cancel</button>':'')+'</div>'+history+'</article>');
     }
-    $("jfdSwapList").innerHTML=items.join("");
+    const bulkEmailButton=isAdmin()?'<button type="button" id="jfdSendApprovedSwapEmails" class="mb-3 rounded-lg bg-blue-700 px-3 py-2 text-xs font-bold text-white">Email Fire Clerk all approved swaps not yet sent</button>':"";
+    $("jfdSwapList").innerHTML=bulkEmailButton+items.join("");
+    $("jfdSendApprovedSwapEmails")?.addEventListener("click",async()=>{
+      if(!confirm("Send Fire Clerk an email for every approved swap that has not yet been emailed?"))return;
+      const button=$("jfdSendApprovedSwapEmails");button.disabled=true;button.textContent="Sending approved swap emails…";
+      try{
+        const sessionResult=await db.auth.getSession();const accessToken=sessionResult?.data?.session?.access_token;
+        if(!accessToken)throw new Error("Your sign-in session could not be verified.");
+        const response=await fetch("https://jfdrms.vercel.app/api/daily-report-email",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+accessToken},body:JSON.stringify({action:"bulk_approved_shift_swap_emails"})});
+        const result=await response.json().catch(()=>({}));
+        if(!response.ok)throw new Error(result.error||"Bulk email request failed.");
+        alert("Approved swap email run finished. Sent: "+(result.sent||0)+"; failed: "+(result.failed||0)+"; processed: "+(result.total||0)+".");
+        await loadRequests();
+      }catch(error){alert("Could not send approved swap emails: "+(error.message||error));button.disabled=false;button.textContent="Email Fire Clerk all approved swaps not yet sent";}
+    });
     $("jfdSwapList").querySelectorAll("[data-swap-edit]").forEach(b=>b.onclick=()=>beginEdit(requestCache.find(x=>x.swap_id===b.dataset.swapEdit)));
     $("jfdSwapList").querySelectorAll("[data-swap-approve]").forEach(b=>b.onclick=()=>approveRequest(b.dataset.swapApprove));
     $("jfdSwapList").querySelectorAll("[data-swap-deny]").forEach(b=>b.onclick=()=>denyRequest(b.dataset.swapDeny));
@@ -183,7 +197,7 @@
       let emailNotice="";try{
         const sessionResult=await db.auth.getSession();const accessToken=sessionResult?.data?.session?.access_token;
         if(!accessToken)throw new Error("Your sign-in session could not be verified for email delivery.");
-        const emailResponse=await fetch("https://jfdrms.vercel.app/api/shift-swap-approval-email",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+accessToken},body:JSON.stringify({swap_id:id})});
+        const emailResponse=await fetch("https://jfdrms.vercel.app/api/daily-report-email",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+accessToken},body:JSON.stringify({action:"shift_swap_approval_email",swap_id:id})});
         const emailResult=await emailResponse.json().catch(()=>({}));
         if(!emailResponse.ok)throw new Error(emailResult.error||"Email notification could not be sent.");
         emailNotice=emailResult.already_sent?" The Clerk notification was already sent.":" The Clerk was emailed.";
