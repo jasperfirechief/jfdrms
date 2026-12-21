@@ -714,6 +714,64 @@ async function proxyStaffingReadToRms(req,res,action) {
   }
 }
 
+
+async function handleShiftSwapApprovalEmail(req,res) {
+  try {
+    if(!SUPABASE_SERVICE_KEY||!process.env.BREVO_API_KEY||!process.env.BREVO_FROM_EMAIL)throw new Error("Email service is not configured.");
+    const token=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+    if(!token)return res.status(401).json({error:"Sign in required."});
+    const auth=await fetch(SUPABASE_URL+"/auth/v1/user",{headers:{apikey:"sb_publishable_oiWaymVcSB3UuhzNsO5kSg_ghVfnOwz",Authorization:"Bearer "+token}});
+    if(!auth.ok)return res.status(401).json({error:"Invalid session."});
+    const user=await auth.json();
+    const profiles=await supa("users?select=app_role,active&user_id=eq."+encodeURIComponent(user.id));
+    if(!profiles?.[0]?.active||profiles[0].app_role!=="admin")return res.status(403).json({error:"Administrator approval is required."});
+    const requestedId=String(req.body?.swap_id||"");
+    const bulk=req.body?.action==="bulk_approved_shift_swap_emails";
+    if(!bulk&&!/^[0-9a-f-]{36}$/i.test(requestedId))return res.status(400).json({error:"A valid swap ID is required."});
+    const swaps=bulk
+      ? await supa("shift_swap_requests?select=*&status=eq.approved&approval_email_status=eq.not_sent&order=approved_at.asc")
+      : await supa("shift_swap_requests?select=*&swap_id=eq."+encodeURIComponent(requestedId)+"&status=eq.approved");
+    if(!bulk&&!swaps?.length)return res.status(409).json({error:"The shift swap is not approved."});
+    const results=[];
+    for(const swap of swaps||[]){
+      const swapId=String(swap.swap_id);
+      if(swap.approval_email_status==="sent"){results.push({swap_id:swapId,status:"already_sent"});continue;}
+      const claimed=await supa("shift_swap_requests?swap_id=eq."+encodeURIComponent(swapId)+"&status=eq.approved&approval_email_status=eq.not_sent",{
+        method:"PATCH",body:JSON.stringify({approval_email_status:"sending",approval_email_started_at:new Date().toISOString(),approval_email_error:null})
+      });
+      if(!claimed?.length){results.push({swap_id:swapId,status:"skipped",reason:"Already processing or previously attempted."});continue;}
+      try{
+        const ids=[swap.member_one_id,swap.member_two_id].map(Number);
+        const people=await supa("personnel?select=id,first_name,last_name&id=in.("+ids.join(",")+")");
+        const name=id=>{const p=(people||[]).find(x=>Number(x.id)===Number(id));return p?[p.first_name,p.last_name].filter(Boolean).join(" "):"Unknown member";};
+        const approvedAt=swap.approved_at||swap.reviewed_at||new Date().toISOString();
+        const subject="Jasper Fire Department — Shift Swap Approved";
+        const body=[
+          "A shift swap has been approved and added to the JFD staffing calendar.","",
+          "Member 1: "+name(swap.member_one_id),
+          "Regular date / shift: "+fmtDate(swap.member_one_regular_date)+" / "+swap.member_one_regular_shift,
+          "Will cover: "+fmtDate(swap.member_two_regular_date)+" / "+swap.member_two_regular_shift,
+          "Hours: "+(Number(swap.member_one_minutes||0)/60).toFixed(2)+" hours ("+(swap.member_one_full_shift?"Full 24-hour shift":String(swap.member_one_start_time||"").slice(0,5)+"–"+String(swap.member_one_end_time||"").slice(0,5))+")","",
+          "Member 2: "+name(swap.member_two_id),
+          "Regular date / shift: "+fmtDate(swap.member_two_regular_date)+" / "+swap.member_two_regular_shift,
+          "Will cover: "+fmtDate(swap.member_one_regular_date)+" / "+swap.member_one_regular_shift,
+          "Hours: "+(Number(swap.member_two_minutes||0)/60).toFixed(2)+" hours ("+(swap.member_two_full_shift?"Full 24-hour shift":String(swap.member_two_start_time||"").slice(0,5)+"–"+String(swap.member_two_end_time||"").slice(0,5))+")","",
+          "Reason: "+(swap.reason||"Not provided"),
+          "Approved: "+new Date(approvedAt).toLocaleString("en-US",{timeZone:"America/Chicago"}),
+          "Swap ID: "+swapId
+        ].join("\\n");
+        const response=await sendDepartmentMail({to:"fireclerk@jaspercity.com",subject,text:body});
+        await supa("shift_swap_requests?swap_id=eq."+encodeURIComponent(swapId),{method:"PATCH",body:JSON.stringify({approval_email_status:"sent",approval_email_sent_at:new Date().toISOString(),approval_email_error:null})});
+        results.push({swap_id:swapId,status:"sent",message_id:response?.messageId||null});
+      }catch(error){
+        try{await supa("shift_swap_requests?swap_id=eq."+encodeURIComponent(swapId),{method:"PATCH",body:JSON.stringify({approval_email_status:"failed",approval_email_error:String(error.message||error).slice(0,500)})});}catch(updateError){console.error("Could not record shift swap email failure",swapId,updateError);}
+        results.push({swap_id:swapId,status:"failed",error:String(error.message||error)});
+      }
+    }
+    return res.status(200).json({ok:results.every(x=>x.status==="sent"||x.status==="already_sent"),total:results.length,sent:results.filter(x=>x.status==="sent").length,failed:results.filter(x=>x.status==="failed").length,results});
+  }catch(error){console.error("Shift swap approval email failed",error);return res.status(500).json({error:error.message||"Email notification failed."});}
+}
+
 export default async function handler(req,res) {
   let emailRunId=null,runShiftStart=null,runShiftEnd=null;
   if(req.method!=="GET"&&req.method!=="POST") return res.status(405).json({error:"Method not allowed"});
@@ -728,6 +786,7 @@ export default async function handler(req,res) {
   if(req.method==="POST"&&req.body?.action==="test_email")return handleTestEmail(req,res);
   if(req.method==="POST"&&req.body?.action==="manual_shift_package")return handleManualShiftPackage(req,res,"email");
   if(req.method==="POST"&&req.body?.action==="manual_shift_package_download")return handleManualShiftPackage(req,res,"download");
+  if(req.method==="POST"&&["shift_swap_approval_email","bulk_approved_shift_swap_emails"].includes(req.body?.action))return handleShiftSwapApprovalEmail(req,res);
   const testMva=req.query?.test==="mva-22608-jfd";
   if(process.env.CRON_SECRET && !testMva && (req.headers.authorization||"")!=="Bearer "+process.env.CRON_SECRET) return res.status(401).json({error:"Unauthorized"});
   if(testMva && (req.query?.cad||"")!=="2026-22608") return res.status(400).json({error:"Invalid test request"});
