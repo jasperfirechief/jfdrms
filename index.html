@@ -1501,7 +1501,11 @@ async function validateIncidentForNeris(currentKind,currentData,incidentId,cad){
   return {ok:true,errors:[],warnings:[],details:nerisValidation.details||null};
 }
 async function validateNerisPayloadWithApi(data){
-  const payload=buildNerisPayload(data),session=(await db.auth.getSession()).data?.session;if(!session)throw new Error("Authentication required.");
+  const payload=buildNerisPayload(data);
+  // Use the same persistent Supabase session path as administrator submission.
+  // A separate direct getSession() here could observe a transient empty session
+  // while the SDK is restoring or refreshing the signed-in browser session.
+  const session=await ensureAdminAuthenticatedSession();
   const r=await fetch("/api/neris",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({action:"validate",payload})});
   let body={};try{body=await r.json();}catch{}
   if(r.ok&&body.ok!==false)return {ok:true,errors:[],details:body.details||null};
