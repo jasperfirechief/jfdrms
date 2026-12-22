@@ -255,6 +255,22 @@ async function ensureSupabaseClient(){
   }
   return supabaseLoadPromise;
 }
+async function ensureAdminAuthenticatedSession(){
+  await ensureSupabaseClient();
+  let result=await db.auth.getSession();
+  if(result.error)throw new Error("Unable to verify your RMS sign-in: "+result.error.message);
+  let session=result.data?.session||null;
+  const expiresAt=Number(session?.expires_at||0);
+  if(!session?.access_token||!expiresAt||expiresAt*1000<=Date.now()+30000){
+    const refreshed=await db.auth.refreshSession();
+    if(refreshed.error)throw new Error("Your RMS sign-in has expired. Sign out and sign back in before reviewing or submitting reports.");
+    session=refreshed.data?.session||null;
+  }
+  if(!session?.access_token)throw new Error("Your RMS sign-in could not be restored. Sign out and sign back in before reviewing or submitting reports.");
+  const user=await db.auth.getUser(session.access_token);
+  if(user.error||!user.data?.user)throw new Error("Your RMS sign-in could not be verified. Sign out and sign back in before reviewing or submitting reports.");
+  return session;
+}
 window.rmsLoginImpl=async function(e){
   if(e)e.preventDefault();
   const btn=document.getElementById("loginSubmit"),err=document.getElementById("loginError");
@@ -1307,6 +1323,7 @@ function ensureAdminReviewQueue(){
 }
 async function renderNerisReviewQueue(){
   const card=ensureAdminReviewQueue(),list=$("adminNerisReviewList");if(!list)return;
+  try{await ensureAdminAuthenticatedSession();}catch(error){list.innerHTML='<p class="text-sm text-red-600">'+esc(error?.message||String(error))+'</p>';return;}
   const r=await db.from("incidents").select("cad,type,location,reports").order("updated_at",{ascending:false}).limit(100);
   if(r.error){list.innerHTML='<p class="text-sm text-red-600">'+esc(r.error.message)+'</p>';return}
   const rows=[];
@@ -1324,6 +1341,7 @@ window.adminSubmitCancelledEnRoute=async function(btn){
     if(profile?.app_role!=="admin")return alert("Administrator access required.");
     const cad=String(btn?.dataset?.cad||"").trim(),reportId=String(btn?.dataset?.reportId||"").trim();
     if(!cad||!reportId)return alert("CAD and cancellation report identifiers are required.");
+    await ensureAdminAuthenticatedSession();
     btn.disabled=true;btn.textContent="Checking NERIS…";
     const incident=await db.from("incidents").select("*").eq("cad",cad).maybeSingle();
     if(incident.error||!incident.data)throw new Error(incident.error?.message||"Incident not found.");
@@ -1389,6 +1407,7 @@ window.adminSubmitCancelledEnRoute=async function(btn){
 window.adminSubmitReport=async function(cad,idx){
   try{
   if(profile?.app_role!=="admin")return alert("Administrator access required.");
+  await ensureAdminAuthenticatedSession();
   const incident=await db.from("incidents").select("*").eq("cad",cad).maybeSingle();if(incident.error||!incident.data)return alert(incident.error?.message||"Incident not found.");const incidentData=incident.data;
   if(!incidentData)return alert("Incident not found.");
   const reports=Array.isArray(incidentData.reports)?incidentData.reports:[],rep=reports[idx];if(!rep)return alert("Report not found.");
@@ -3275,8 +3294,8 @@ async function submitReportToNeris(data,incidentId,explicitAdminReview=false,rep
   if(!explicitAdminReview)return {ok:false,error:"NERIS submission requires an explicit administrator review/submit action."};
   if(profile?.app_role!=="admin")return {ok:false,error:"Administrator access required for NERIS submission."};
   if(!incidentId||!reportId||!cad)return {ok:false,error:"Incident and report identifiers are required."};
-  const payload=buildNerisPayload(data),session=(await db.auth.getSession()).data?.session;
-  if(!session)return {ok:false,error:"Authentication required."};
+  const payload=buildNerisPayload(data);let session;
+  try{session=await ensureAdminAuthenticatedSession();}catch(error){return {ok:false,error:error?.message||"Authentication required."}}
   const check=await fetch("/api/neris",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({action:"submit",payload,incident_id:incidentId,cad,report_id:reportId})});
   let body={};try{body=await check.json();}catch{}
   if(!check.ok||body.ok===false){
