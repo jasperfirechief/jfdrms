@@ -255,21 +255,27 @@ async function ensureSupabaseClient(){
   }
   return supabaseLoadPromise;
 }
+let adminSessionCheckPromise=null;
 async function ensureAdminAuthenticatedSession(){
-  await ensureSupabaseClient();
-  let result=await db.auth.getSession();
-  if(result.error)throw new Error("Unable to verify your RMS sign-in: "+result.error.message);
-  let session=result.data?.session||null;
-  const expiresAt=Number(session?.expires_at||0);
-  if(!session?.access_token||!expiresAt||expiresAt*1000<=Date.now()+30000){
-    const refreshed=await db.auth.refreshSession();
-    if(refreshed.error)throw new Error("Your RMS sign-in has expired. Sign out and sign back in before reviewing or submitting reports.");
-    session=refreshed.data?.session||null;
-  }
-  if(!session?.access_token)throw new Error("Your RMS sign-in could not be restored. Sign out and sign back in before reviewing or submitting reports.");
-  const user=await db.auth.getUser(session.access_token);
-  if(user.error||!user.data?.user)throw new Error("Your RMS sign-in could not be verified. Sign out and sign back in before reviewing or submitting reports.");
-  return session;
+  if(adminSessionCheckPromise)return adminSessionCheckPromise;
+  adminSessionCheckPromise=(async()=>{
+    await ensureSupabaseClient();
+    const result=await db.auth.getSession();
+    if(result.error)throw new Error("Unable to verify your RMS sign-in: "+result.error.message);
+    const session=result.data?.session||null;
+    if(!session?.access_token)throw new Error("Your RMS sign-in is missing. Sign out, sign back in, and retry.");
+    // Supabase autoRefreshToken owns token renewal. Do not call refreshSession()
+    // here: a manual refresh can race the SDK's automatic refresh and revoke tokens.
+    const user=await db.auth.getUser();
+    if(user.error||!user.data?.user||user.data.user.id!==session.user?.id)
+      throw new Error("Your RMS sign-in could not be verified. Sign out, sign back in, and retry.");
+    const latest=await db.auth.getSession();
+    if(latest.error||!latest.data?.session?.access_token)
+      throw new Error("Your RMS sign-in expired. Sign out, sign back in, and retry.");
+    return latest.data.session;
+  })();
+  try{return await adminSessionCheckPromise;}
+  finally{adminSessionCheckPromise=null;}
 }
 window.rmsLoginImpl=async function(e){
   if(e)e.preventDefault();
