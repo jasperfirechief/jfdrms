@@ -260,19 +260,16 @@ async function ensureAdminAuthenticatedSession(){
   if(adminSessionCheckPromise)return adminSessionCheckPromise;
   adminSessionCheckPromise=(async()=>{
     await ensureSupabaseClient();
+    // Read the SDK-managed persistent session once. Supabase owns token refresh;
+    // avoid extra auth requests here that can race refresh or invalidate a good session.
     const result=await db.auth.getSession();
     if(result.error)throw new Error("Unable to verify your RMS sign-in: "+result.error.message);
     const session=result.data?.session||null;
-    if(!session?.access_token)throw new Error("Your RMS sign-in is missing. Sign out, sign back in, and retry.");
-    // Supabase autoRefreshToken owns token renewal. Do not call refreshSession()
-    // here: a manual refresh can race the SDK's automatic refresh and revoke tokens.
-    const user=await db.auth.getUser();
-    if(user.error||!user.data?.user||user.data.user.id!==session.user?.id)
-      throw new Error("Your RMS sign-in could not be verified. Sign out, sign back in, and retry.");
-    const latest=await db.auth.getSession();
-    if(latest.error||!latest.data?.session?.access_token)
-      throw new Error("Your RMS sign-in expired. Sign out, sign back in, and retry.");
-    return latest.data.session;
+    if(!session?.access_token)throw new Error("Your RMS sign-in is not available. Please sign in again and retry.");
+    if(me?.id&&session.user?.id!==me.id)
+      throw new Error("The active RMS session does not match the signed-in user. Please sign in again.");
+    // The /api/neris endpoint independently verifies this token and administrator role.
+    return session;
   })();
   try{return await adminSessionCheckPromise;}
   finally{adminSessionCheckPromise=null;}
@@ -595,7 +592,13 @@ function jfdStopSessionGuard(clearStored=true){
 function jfdStartSessionGuard(user){
   jfdStopSessionGuard(false);
   const email=String(user?.email||"").trim().toLowerCase();
-  if(email==="firechief@jaspercity.com"){try{localStorage.removeItem(JFD_SESSION_GUARD_KEY)}catch(e){}return;}
+  // Administrators follow the same persistent sign-in policy as the Fire Chief.
+  // The Supabase SDK refreshes their saved session; do not force-log them out
+  // after the shorter staff idle/max-age window. Manual sign-out still applies.
+  if(email==="firechief@jaspercity.com"||String(profile?.app_role||"").toLowerCase()==="admin"){
+    try{localStorage.removeItem(JFD_SESSION_GUARD_KEY)}catch(e){}
+    return;
+  }
   const uid=String(user?.id||"");if(!uid)return;
   jfdSessionGuardUserId=uid;
   const read=()=>{try{const raw=localStorage.getItem(JFD_SESSION_GUARD_KEY);if(!raw)return null;const x=JSON.parse(raw);return x&&x.uid===uid&&Number.isFinite(Number(x.startedAt))&&Number.isFinite(Number(x.lastActivityAt))?x:null}catch(e){return null}};
